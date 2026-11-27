@@ -12,7 +12,7 @@ import { knockdownPass } from "../fix";
 import { distance, railsFromCenterline, pathsBounds, offsetPolyline } from "../geometry";
 import { runningStitch } from "./running";
 import { autoPullCompMm, fillFromWideSatin, satinColumn } from "./satin";
-import { tatamiFill, tatamiConcaveRuns, multiBlendFill, motifFill, motifRunAlong, carvePoints, splitFillRegions, autoFillAngleForRegions, autoFillAngle } from "./fill";
+import { tatamiFill, tatamiConcaveRuns, multiBlendFill, motifFill, motifRunAlong, carvePoints, splitFillRegions, autoFillAngleForRegions, autoFillAngle, crossStitchFill } from "./fill";
 import { contourFill } from "./contour";
 import { medialColumns, columnsFromCenterlines, satinCoverage, residualRegions, type SatinColumn } from "./medial";
 import { turningFill, flowFill, flowAlong, furFlowFill } from "./turning";
@@ -20,7 +20,7 @@ import { guidanceFieldFill, multiAngleFill } from "./field";
 import { isSmallRoundFill, meanStrokeWidthMm, isBroadlyThick, splitComponents } from "./classify";
 import { polygonArea } from "../trace/classify";
 import { weldNonzero, ringsOverlap } from "../boolean";
-import { columnUnderlay, fillUnderlayRuns, satinUnderlay } from "./underlay";
+import { columnUnderlay, fillUnderlayRuns, satinUnderlay, laydownRuns, LAYDOWN_MIN_AREA_MM2 } from "./underlay";
 import { routeInkPieces, partitionInkComponents, type InkPiece } from "./inkroute";
 import { dropShortStitches, resampleByCount, splitLongTravels } from "./resample";
 
@@ -224,6 +224,14 @@ const CARVE_GROOVE_MM = 0.8;
  * (and so the jumps) between a region's satin strokes without changing any
  * stitch geometry.
  */
+/** Net area (mm²) of a fill region: outer ring minus its holes. */
+function regionAreaMm2(region: Path[]): number {
+  if (region.length === 0) return 0;
+  let a = Math.abs(polygonArea(region[0]));
+  for (let i = 1; i < region.length; i++) a -= Math.abs(polygonArea(region[i]));
+  return Math.max(0, a);
+}
+
 function orderByNearest(runs: Point[][], from: Point | null): Point[][] {
   const remaining = runs.filter((r) => r.length > 0);
   const out: Point[][] = [];
@@ -1089,6 +1097,18 @@ export function generateObjectRuns(
   // reference animals are mostly this style), so no underlay beneath, no edge
   // run capping the row ends, and no residual mending of the deliberate gaps.
   const sketchStyle = p.fillStyle === "sketch" || p.fillStyle === "crosshatch";
+  // Cross-stitch: a grid of X's, emitted on its own path below (no underlay,
+  // edge run, mends or de-looping — every X crosses its own run on purpose).
+  const crossMode = p.fillStyle === "cross";
+  // LAYDOWN foundation (nap-flattening grid) — on by default for pile fabric,
+  // forced on/off per object. The open decorative styles stay open.
+  const wantLaydown =
+    (p.laydown === "on" || (p.laydown === "auto" && fabric.laydown)) &&
+    !motifMode &&
+    !sketchStyle &&
+    !crossMode &&
+    !p.lineArt &&
+    !p.sparkle;
   // WELD self-overlapping artwork first: connected-script lettering (and any
   // layered art) has rings that genuinely intersect, and the fill's even-odd
   // rule would punch phantom holes at every overlap — the stitch skeleton
@@ -1166,6 +1186,22 @@ export function generateObjectRuns(
   // falls back to tatami exactly as before. An explicit fillStyle wins.
   const autoStyle = object.params.fillStyle === undefined;
   regions.forEach((region, regionIdx) => {
+    if (crossMode) {
+      // Grid follows a painted Direction when there is one, else the Angle field
+      // (0 = the classic square-on grid; cross-stitch is never auto-angled).
+      const cells = crossStitchFill(region, {
+        sizeMm: p.crossSizeMm,
+        angle: singleGuideDeg ?? p.directionDeg ?? p.angle,
+      });
+      let crossCursor: Point | null = runs.length ? (runs[runs.length - 1].pts.at(-1) ?? null) : null;
+      for (const run of orderByNearest(cells, crossCursor)) {
+        // noBareTravel: the hop between rows/spans buries under the X's already
+        // sewn or trims — never a loose float across a gap in the grid.
+        addRun(runs, run, false, regionIdx, true);
+        crossCursor = run[run.length - 1];
+      }
+      return;
+    }
     const columns =
       satin || (autoStyle && meanStrokeWidthMm(region) <= AUTO_SATIN_MAX_WIDTH_MM)
         ? acceptableSatin(
@@ -1191,6 +1227,17 @@ export function generateObjectRuns(
     const fillAngle = usingSatin ? p.angle : regionAutoAngle(region);
 
     let cursor: Point | null = null;
+    if (wantLaydown && regionAreaMm2(region) >= LAYDOWN_MIN_AREA_MM2) {
+      // Sewn FIRST, under everything (even the regular underlay): its job is to
+      // press the loops flat before anything else lands on them.
+      for (const run of orderByNearest(laydownRuns(region, fillAngle), cursor)) {
+        for (const sub of splitLongTravels(run, travelMax)) {
+          const u = dropShortStitches(sub);
+          addRun(runs, u, true, regionIdx, true);
+          if (u.length) cursor = u[u.length - 1];
+        }
+      }
+    }
     if (p.underlay && !motifMode && !sketchStyle) {
       // Satin: tiered underlay per column (center / edge-walk / zig-zag by width).
       // Tatami: inset edge run + perpendicular pass(es). (Motif fills are open and

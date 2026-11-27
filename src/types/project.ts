@@ -105,7 +105,17 @@ export interface EmbObjectParams {
     | "field"
     | "sketch"
     | "crosshatch"
-    | "fur";
+    | "fur"
+    | "cross";
+  /** cross-stitch cell size in mm for fillStyle "cross" (default 2.5). Each
+   *  cell inside the shape gets one X; the grid follows `angle`. Clamped by the
+   *  engine to 1.5–4 mm so every diagonal stays a safe, unbroken stitch. */
+  crossSizeMm?: number;
+  /** LAYDOWN foundation: an open diamond grid sewn FIRST beneath a fill to mat
+   *  down the nap of towels/fleece so the top stitches don't sink. "auto"
+   *  (default) lays it on pile fabric for any fill big enough to need it;
+   *  "on"/"off" force it. Ignored by the open decorative styles. */
+  laydown?: "auto" | "on" | "off";
   /** LINE-ART: render this (satin) object's medial columns as clean RUNNING lines
    *  down their centerline rather than filled satin — for outlines and fine detail
    *  strokes (auto-set by the tracer on thin regions). */
@@ -234,15 +244,17 @@ export interface FabricProfile {
   pullMul: number;
   /** how heavy the underlay should be. */
   underlay: "light" | "standard" | "heavy";
+  /** lay a laydown (nap-flattening) grid under fills by default. */
+  laydown: boolean;
   /** multiplies stitch length — pile rides longer stitches above the loops. */
   stitchLenMul: number;
 }
 
 export const FABRICS: Record<FabricType, FabricProfile> = {
-  woven: { name: "Woven (stable)", densityMul: 1.0, pullMul: 1.0, underlay: "standard", stitchLenMul: 1.0 },
-  knit: { name: "Knit / stretch", densityMul: 0.9, pullMul: 1.5, underlay: "heavy", stitchLenMul: 1.0 },
-  pile: { name: "Pile / fleece", densityMul: 0.85, pullMul: 1.2, underlay: "heavy", stitchLenMul: 1.15 },
-  sheer: { name: "Sheer / delicate", densityMul: 1.1, pullMul: 0.7, underlay: "light", stitchLenMul: 1.0 },
+  woven: { name: "Woven (stable)", densityMul: 1.0, pullMul: 1.0, underlay: "standard", stitchLenMul: 1.0, laydown: false },
+  knit: { name: "Knit / stretch", densityMul: 0.9, pullMul: 1.5, underlay: "heavy", stitchLenMul: 1.0, laydown: false },
+  pile: { name: "Pile / fleece", densityMul: 0.85, pullMul: 1.2, underlay: "heavy", stitchLenMul: 1.15, laydown: true },
+  sheer: { name: "Sheer / delicate", densityMul: 1.1, pullMul: 0.7, underlay: "light", stitchLenMul: 1.0, laydown: false },
 };
 
 export const DEFAULT_FABRIC: FabricType = "woven";
@@ -318,6 +330,8 @@ export const DEFAULT_PARAMS: Required<EmbObjectParams> = {
   carve: "none",
   motifRun: "none",
   applique: false,
+  crossSizeMm: 2.5,
+  laydown: "auto",
 };
 
 /**
@@ -389,5 +403,7 @@ export function resolveParams(
     carve: params.carve ?? DEFAULT_PARAMS.carve,
     motifRun: params.motifRun ?? DEFAULT_PARAMS.motifRun,
     applique: params.applique ?? DEFAULT_PARAMS.applique,
+    crossSizeMm: safeLen(params.crossSizeMm, DEFAULT_PARAMS.crossSizeMm, 1.5, 4),
+    laydown: params.laydown ?? DEFAULT_PARAMS.laydown,
   };
 }

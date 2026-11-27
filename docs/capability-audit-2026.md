@@ -332,7 +332,7 @@ pure work (some of it licensing), not insight.
 
 ## 7. Missing stitch types
 
-- **Cross-stitch** — absent. First-class in Hatch.
+- **Cross-stitch** — ✅ landed 2026-11: `fillStyle: "cross"`, one X per grid cell (1.5–4 mm), two-pass row method, no jumps inside a span.
 - **Chenille** — absent. An entire Wilcom product tier (out of scope per internal roadmap,
   reasonable to defer).
 - **Pattern-within-satin** (relief points inside a satin column) — absent.

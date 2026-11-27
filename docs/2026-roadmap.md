@@ -38,7 +38,7 @@ are about *breadth of design intent*, not output integrity.
 | Auto-digitizing | k-means saliency trace + auto stitch-type | ✅ |
 | Decorative "design elements" | gradient, motif fill, motif runs, carve | ✅ (subset) |
 | **Multi Blend** (2026 — blend thread *colors* across layers) | gradient *density* only; no color blending | ❌ gap |
-| **Laydown stitches** (2026 — foundation grid for high-nap) | pile fabric profile + heavier underlay; no explicit laydown grid | ⚠️ partial |
+| **Laydown stitches** (2026 — foundation grid for high-nap) | ±45° open diamond grid sewn first under fills; auto on pile fabric, per-object Auto/Always/Never | ✅ (2026-11) |
 | CorelDRAW-grade vector suite + live handshake | shapes, node edit, trace; no full vector editor | ⚠️ partial |
 | Node editing depth (bezier tangent handles) | corner↔curve nodes; no draggable tangents | ⚠️ partial |
 | Multi-hoop, templates, design library/organizer | single hoop (8 presets); none of these | ❌ gap |

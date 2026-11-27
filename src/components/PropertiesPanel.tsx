@@ -659,7 +659,8 @@ function ObjectProperties({
                 | "blend"
                 | "sketch"
                 | "crosshatch"
-                | "fur";
+                | "fur"
+                | "cross";
               // Default the second color so a blend renders the moment it's picked.
               const blendColorId =
                 fillStyle === "blend" && !p.blendColorId
@@ -688,8 +689,21 @@ function ObjectProperties({
             <option value="fur">Fur (each lock turns with its flow)</option>
             <option value="blend">Multi-blend (two threads)</option>
             <option value="motif">Motif (decorative)</option>
+            <option value="cross">Cross-stitch (grid of X's)</option>
           </select>
         </Field>
+      )}
+
+      {object.type === "fill" && p.fillStyle === "cross" && (
+        <NumberField
+          label="Cross size (mm)"
+          hint="Side of each square cell. 2–3 mm reads as classic cross-stitch; the engine keeps it between 1.5 and 4 mm so every X sews cleanly."
+          value={p.crossSizeMm ?? DEFAULT_PARAMS.crossSizeMm}
+          step={0.25}
+          min={1.5}
+          max={4}
+          onChange={(v) => onParam({ crossSizeMm: v })}
+        />
       )}
 
       {object.type === "fill" && p.fillStyle === "blend" && (
@@ -724,7 +738,7 @@ function ObjectProperties({
         </>
       )}
 
-      {object.type === "fill" && p.fillStyle !== "motif" && (
+      {object.type === "fill" && p.fillStyle !== "motif" && p.fillStyle !== "cross" && (
         <Disclosure title="Advanced fill">
           <Field label="Carve pattern">
             <select
@@ -745,6 +759,18 @@ function ObjectProperties({
             />
             Appliqué (placement → stop → tackdown → stop → cover)
           </label>
+          <Field label="Laydown (towels / fleece)">
+            <select
+              value={p.laydown ?? DEFAULT_PARAMS.laydown}
+              onChange={(e) => onParam({ laydown: e.target.value as "auto" | "on" | "off" })}
+              className="select"
+              title="An open grid sewn first to flatten the nap so the fill doesn't sink into the loops."
+            >
+              <option value="auto">Auto (on for pile fabric)</option>
+              <option value="on">Always</option>
+              <option value="off">Never</option>
+            </select>
+          </Field>
         </Disclosure>
       )}
 

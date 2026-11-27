@@ -300,3 +300,32 @@ export function satinUnderlay(
   const r = resampleByCount(right, n);
   return columnUnderlay(centerlineOf(l, r), meanColumnWidth(l, r), weight, type);
 }
+
+/** Laydown grid spacing (mm between rows of each pass) and stitch length. Open
+ *  enough to read as a foundation, not a fill: two crossing passes at ~3mm
+ *  spacing pin the loops of a towel/fleece flat without adding bulk. */
+export const LAYDOWN_ROW_MM = 3;
+export const LAYDOWN_STITCH_MM = 3;
+/** A region smaller than this (mm²) doesn't need a laydown — the top stitches
+ *  of a small detail span the loops on their own. */
+export const LAYDOWN_MIN_AREA_MM2 = 40;
+/** Inset of the laydown grid from the drawn edge: deeper than the edge
+ *  underlay so the foundation can never peek out from under the top fill. */
+const LAYDOWN_INSET = 1.0;
+
+/**
+ * Laydown (nap-flattening) foundation: two open passes crossing at ±45° to
+ * the top grain, forming a diamond grid sewn BEFORE the regular underlay. On
+ * pile fabric (towels, fleece, terry) it presses the loops down so the fill on
+ * top sits on the fabric instead of sinking between loops.
+ */
+export function laydownRuns(rings: Path[], topAngle = 0): Path[] {
+  if (!rings[0] || rings[0].length < 3) return [];
+  const inset = [insetRing(rings[0], LAYDOWN_INSET), ...rings.slice(1)];
+  if (inset[0].length < 3) return [];
+  const opts = { density: LAYDOWN_ROW_MM, stitchLength: LAYDOWN_STITCH_MM };
+  return [
+    ...tatamiConcaveRuns(inset, { ...opts, angle: topAngle + 45 }),
+    ...tatamiConcaveRuns(inset, { ...opts, angle: topAngle - 45 }),
+  ].filter((r) => r.length >= 2);
+}

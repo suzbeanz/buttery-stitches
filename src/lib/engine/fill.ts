@@ -1383,3 +1383,82 @@ export function motifFill(rings: Path[], opts: MotifFillOptions): Path[] {
   }
   return out;
 }
+
+/** Safe cross-stitch cell range (mm): below 1.5 the X's stitches drop under the
+ *  machine-safe floor and pile up; above 4 each diagonal (side × √2 ≈ 5.7mm)
+ *  approaches the travel-split length and reads as a loose float. */
+export const CROSS_MIN_MM = 1.5;
+export const CROSS_MAX_MM = 4;
+
+export interface CrossStitchOptions {
+  /** side of one square cell in mm (clamped to CROSS_MIN_MM..CROSS_MAX_MM). */
+  sizeMm: number;
+  /** grid rotation in degrees (0 = the classic axis-aligned grid). */
+  angle: number;
+}
+
+/**
+ * Cross-stitch fill: one X per grid cell whose CENTER lies inside the shape.
+ *
+ * Each horizontal span of consecutive cells sews as ONE continuous run using
+ * the two-pass row method a hand stitcher uses: the forward pass lays every
+ * "\" diagonal (stepping up each shared cell side to reach the next cell's top
+ * corner), the return pass lays every "/" diagonal on the way back. So a span
+ * of n cells costs 4n penetrations with no jumps, every stitch is either a
+ * diagonal (side·√2) or a cell side (side) — all far above the min-stitch floor
+ * and under every format's max — and the X's are complete at both ends.
+ *
+ * The X's deliberately cross their own run: callers must NOT de-loop these
+ * runs (that would collapse every X into a "\" ).
+ */
+export function crossStitchFill(rings: Path[], opts: CrossStitchOptions): Path[] {
+  const oriented = orientByDepth(rings);
+  if (oriented.length === 0 || oriented[0].length < 3) return [];
+  const s = Math.max(CROSS_MIN_MM, Math.min(CROSS_MAX_MM, opts.sizeMm || 2.5));
+  const pivot = centroid(oriented[0]);
+  const rrings = oriented.map((r) => r.map((p) => rotatePoint(p, -opts.angle, pivot)));
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const ring of rrings)
+    for (const p of ring) {
+      if (p.x < minX) minX = p.x;
+      if (p.y < minY) minY = p.y;
+      if (p.x > maxX) maxX = p.x;
+      if (p.y > maxY) maxY = p.y;
+    }
+  // Centre the grid on the shape so a symmetric shape gets a symmetric grid.
+  const cols = Math.max(1, Math.ceil((maxX - minX) / s));
+  const rows = Math.max(1, Math.ceil((maxY - minY) / s));
+  const x0 = (minX + maxX) / 2 - (cols * s) / 2;
+  const y0 = (minY + maxY) / 2 - (rows * s) / 2;
+  const back = (p: Point): Point => rotatePoint(p, opts.angle, pivot);
+
+  const out: Path[] = [];
+  for (let j = 0; j < rows; j++) {
+    const yt = y0 + j * s;
+    const yb = yt + s;
+    let i = 0;
+    while (i < cols) {
+      const inside = (k: number) => pointInRingsEO({ x: x0 + (k + 0.5) * s, y: yt + s / 2 }, rrings);
+      if (!inside(i)) {
+        i++;
+        continue;
+      }
+      let i1 = i;
+      while (i1 + 1 < cols && inside(i1 + 1)) i1++;
+      const run: Point[] = [];
+      // Forward: "\" diagonals (top-left → bottom-right), up the shared side.
+      for (let k = i; k <= i1; k++) {
+        const xl = x0 + k * s;
+        run.push({ x: xl, y: yt }, { x: xl + s, y: yb });
+      }
+      // Return: "/" diagonals (top-right → bottom-left), right to left.
+      for (let k = i1; k >= i; k--) {
+        const xl = x0 + k * s;
+        run.push({ x: xl + s, y: yt }, { x: xl, y: yb });
+      }
+      out.push(run.map(back));
+      i = i1 + 1;
+    }
+  }
+  return out;
+}
