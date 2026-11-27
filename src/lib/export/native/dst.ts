@@ -164,8 +164,9 @@ function encodeTernaryStream(plan: StitchPlan, stopAsColorChange: boolean): Tern
       if (cmd[0] === "stop") {
         if (stopAsColorChange) {
           // The DST family has no STOP opcode; a color-change record is the
-          // native pause (the machine halts for the operator either way).
-          if (!lastTrim) emitTrim();
+          // native pause (the machine halts for the operator either way). No
+          // trim: an appliqué pause keeps the thread attached so the tackdown
+          // continues from the same point (the reference writer agrees).
           colorChangeRec();
           colorChanges++;
           continue;
@@ -193,10 +194,12 @@ function sanitizeLabel(label: string): string {
     .padEnd(16, " ");
 }
 
-/** Encode a stitch plan as DST file bytes (512-byte header + ternary records). */
+/** Encode a stitch plan as DST file bytes (512-byte header + ternary records).
+ *  A machine STOP (appliqué pause) is written as a colour-change record — DST
+ *  has no stop opcode, and this is the reference writer's own convention. */
 export function encodeDst(plan: StitchPlan, info: DstHeaderInfo = {}): Uint8Array {
   const { records, recordCount, colorChanges, minX, maxX, minY, maxY, px, py } =
-    encodeTernaryStream(plan, false);
+    encodeTernaryStream(plan, true);
 
   // Header (512 bytes, space-padded). Field formats mirror pyembroidery/Tajima.
   const header = new Uint8Array(HEADER_SIZE).fill(0x20);

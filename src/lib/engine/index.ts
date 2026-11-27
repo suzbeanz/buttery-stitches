@@ -12,7 +12,7 @@ import { knockdownPass } from "../fix";
 import { distance, railsFromCenterline, pathsBounds, offsetPolyline } from "../geometry";
 import { runningStitch } from "./running";
 import { autoPullCompMm, fillFromWideSatin, satinColumn } from "./satin";
-import { tatamiFill, tatamiConcaveRuns, multiBlendFill, motifFill, motifRunAlong, carvePoints, splitFillRegions, autoFillAngleForRegions, autoFillAngle, crossStitchFill } from "./fill";
+import { tatamiFill, tatamiConcaveRuns, multiBlendFill, motifFill, motifRunAlong, carvePoints, splitFillRegions, autoFillAngleForRegions, autoFillAngle, crossStitchFill, embossThrows, embossCurvesForBounds } from "./fill";
 import { contourFill } from "./contour";
 import { medialColumns, columnsFromCenterlines, satinCoverage, residualRegions, type SatinColumn } from "./medial";
 import { turningFill, flowFill, flowAlong, furFlowFill } from "./turning";
@@ -1065,11 +1065,20 @@ export function generateObjectRuns(
       object.params.pullComp === undefined
         ? autoPullCompMm(railPairWidth(left, right), fabric.pullMul)
         : pullComp;
-    addRun(
-      runs,
-      dropShortStitches(satinColumn(left, right, { density, pullComp: satinPull, push: pushComp }), SATIN_MIN_STITCH),
-      false,
+    let column = dropShortStitches(
+      satinColumn(left, right, { density, pullComp: satinPull, push: pushComp }),
+      SATIN_MIN_STITCH,
     );
+    if (p.satinPattern && p.satinPattern !== "none") {
+      // Pattern-within-satin: pin the throws down along a tiled motif so it
+      // reads as relief in the column (same thread, same coverage).
+      const b = pathsBounds([left, right]);
+      if (b) {
+        const curves = embossCurvesForBounds(b.minX, b.minY, b.maxX, b.maxY, p.satinPattern, p.motifSizeMm);
+        column = embossThrows(column, curves);
+      }
+    }
+    addRun(runs, column, false);
     return runs;
   }
 

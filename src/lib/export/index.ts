@@ -3,6 +3,7 @@ import { workerAvailable, exportViaWorker, importViaWorker } from "../pyodide/wo
 import { encodeDst, encodeT01 } from "./native/dst";
 import { decodeTernaryPlan } from "./native/ternary-decode";
 import { encodePes } from "./native/pes";
+import { encodeExp } from "./native/exp";
 import embroideryPy from "./embroidery.py?raw";
 import type { Project, ThreadColor } from "../../types/project";
 import { mmToTenths } from "../units";
@@ -16,7 +17,7 @@ import { zipStore } from "../zip";
  * on-canvas simulator, so preview and file always agree.
  */
 
-export const EMB_FORMATS = ["pes", "dst", "jef", "exp", "vp3", "tbf", "t01"] as const;
+export const EMB_FORMATS = ["pes", "dst", "jef", "exp", "vp3", "tbf", "t01", "xxx", "u01"] as const;
 export type EmbFormat = (typeof EMB_FORMATS)[number];
 
 /** Most compatible PES first; #PES0060 carries richer color data. */
@@ -186,6 +187,9 @@ export const MAX_STITCH_TENTHS: Record<EmbFormat, number> = {
   t01: 121,
   // Barudan TBF records are signed bytes: ±127.
   tbf: 127,
+  // Singer XXX and Barudan U01 store signed-byte deltas: ±127.
+  xxx: 127,
+  u01: 127,
 };
 
 /**
@@ -262,12 +266,6 @@ export interface ExportOptions {
 // would clobber each other's plan. Serialize them through a single chain.
 let exportChain: Promise<unknown> = Promise.resolve();
 
-/** True if a plan contains an appliqué STOP (the native DST writer can't yet
- *  encode it, so those plans take the Python path). */
-function planHasStop(plan: StitchPlan): boolean {
-  return plan.blocks.some((b) => b.cmds.some((c) => c[0] === "stop"));
-}
-
 export async function exportToBytes(
   plan: StitchPlan,
   { format, pesVersion = 1, label, onStage }: ExportOptions,
@@ -278,9 +276,9 @@ export async function exportToBytes(
   const name = label ?? plan.name;
   // Native, runtime-free path for DST (universal format). No Pyodide download —
   // works on memory-constrained mobile browsers where the Python runtime fails.
-  // Validated sew-equivalent to pyembroidery (scripts/oracle-dst.ts). STOPs fall
-  // through to Python until the native writer encodes them.
-  if (format === "dst" && !planHasStop(plan)) {
+  // Validated sew-equivalent to pyembroidery (scripts/oracle-dst.ts). Appliqué
+  // STOPs encode as colour-change records, the reference DST convention.
+  if (format === "dst") {
     onStage?.("ready");
     return encodeDst(splitPlanForFormat(plan, "dst"), { label: name });
   }
@@ -288,11 +286,19 @@ export async function exportToBytes(
   // Native PES version 1 — the format the user's Brother machine reads. Same
   // motivation as DST: no Pyodide download on memory-constrained phones.
   // Validated functionally equivalent to pyembroidery's write_pes(...,{"version":1})
-  // (scripts/oracle-pes.ts — stitches + colors gate the check). v6 and
-  // STOP-bearing plans stay on the Python path.
-  if (format === "pes" && pesVersion === 1 && !planHasStop(plan)) {
+  // (scripts/oracle-pes.ts — stitches + colors gate the check). Appliqué STOPs
+  // encode as a colour change to the same thread (byte-identical to the
+  // reference). v6 stays on the Python path.
+  if (format === "pes" && pesVersion === 1) {
     onStage?.("ready");
     return encodePes(splitPlanForFormat(plan, "pes"), { label: name });
+  }
+
+  // Native EXP (Melco) — always: a headerless 2-byte record stream, validated
+  // sew-equivalent to pyembroidery's write_exp. STOPs encode as colour changes.
+  if (format === "exp") {
+    onStage?.("ready");
+    return encodeExp(splitPlanForFormat(plan, "exp"));
   }
 
   // Native T01 — always: pyembroidery 1.5.1 has no T01 writer, and the format

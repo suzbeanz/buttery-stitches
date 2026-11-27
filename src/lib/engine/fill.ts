@@ -1462,3 +1462,72 @@ export function crossStitchFill(rings: Path[], opts: CrossStitchOptions): Path[]
   }
   return out;
 }
+
+/** A sub-stitch an emboss split may leave: shorter than this and the extra
+ *  penetration would pile up instead of reading as a clean dimple. */
+export const EMBOSS_MIN_PIECE_MM = 0.8;
+
+/**
+ * Pattern-within-satin ("emboss"): insert an extra needle penetration wherever a
+ * satin throw crosses a pattern curve. The thread is pinned down along the
+ * pattern lines, so the motif reads as sunken relief inside the glossy column —
+ * same thread, same coverage, no extra colour. A split is skipped when either
+ * resulting piece would be shorter than `minPieceMm`, so the column never gains
+ * a jam-risk micro-stitch.
+ */
+export function embossThrows(throws: Path, curves: Path[], minPieceMm = EMBOSS_MIN_PIECE_MM): Path {
+  if (curves.length === 0 || throws.length < 2) return throws;
+  const segs: [Point, Point][] = [];
+  for (const c of curves) for (let i = 1; i < c.length; i++) segs.push([c[i - 1], c[i]]);
+  const out: Point[] = [throws[0]];
+  for (let i = 1; i < throws.length; i++) {
+    const a = throws[i - 1];
+    const b = throws[i];
+    const dx = b.x - a.x;
+    const dy = b.y - a.y;
+    const len = Math.hypot(dx, dy);
+    const ts: number[] = [];
+    if (len >= 2 * minPieceMm) {
+      for (const [c, d] of segs) {
+        const ex = d.x - c.x;
+        const ey = d.y - c.y;
+        const den = dx * ey - dy * ex;
+        if (Math.abs(den) < 1e-12) continue;
+        const t = ((c.x - a.x) * ey - (c.y - a.y) * ex) / den;
+        const u = ((c.x - a.x) * dy - (c.y - a.y) * dx) / den;
+        if (t > 0 && t < 1 && u >= 0 && u <= 1) ts.push(t);
+      }
+      ts.sort((p, q) => p - q);
+    }
+    let last = 0;
+    for (const t of ts) {
+      if ((t - last) * len < minPieceMm || (1 - t) * len < minPieceMm) continue;
+      out.push({ x: a.x + dx * t, y: a.y + dy * t });
+      last = t;
+    }
+    out.push(b);
+  }
+  return out;
+}
+
+/** Pattern curves tiled over a bounding box (+ one cell of margin) so every
+ *  part of a column is covered, however narrow it is. */
+export function embossCurvesForBounds(
+  minX: number,
+  minY: number,
+  maxX: number,
+  maxY: number,
+  motifId: string,
+  sizeMm: number,
+): Path[] {
+  const m = Math.max(1, sizeMm);
+  const box: Path = [
+    { x: minX - m, y: minY - m },
+    { x: maxX + m, y: minY - m },
+    { x: maxX + m, y: maxY + m },
+    { x: minX - m, y: maxY + m },
+  ];
+  // Tighter tiling than a motif fill (spacing 1.0): emboss is a texture, gaps
+  // between cells would read as bald patches in the column.
+  return motifFill([box], { motifId, sizeMm: m, angle: 0, spacingMul: 1 });
+}

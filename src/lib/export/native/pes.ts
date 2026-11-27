@@ -195,6 +195,31 @@ export interface PesHeaderInfo {
  *
  * Returns the source stitch list plus the per-block thread RGBs in order.
  */
+/**
+ * A machine STOP (appliqué pause) in PES is a colour change to the SAME thread:
+ * the PEC stream has no stop opcode, so the reference writer emits a colour
+ * change and a duplicated thread entry, which readers (and Brother machines)
+ * treat as a pause. Splitting the block at each STOP reproduces that exactly —
+ * verified byte-identical to pyembroidery 1.5.1's write_pes on STOP plans.
+ */
+export function splitBlocksAtStops(plan: StitchPlan): StitchPlan {
+  if (!plan.blocks.some((b) => b.cmds.some((c) => c[0] === "stop"))) return plan;
+  const blocks: StitchPlan["blocks"] = [];
+  for (const block of plan.blocks) {
+    let cur = { ...block, cmds: [] as PlanCmd[] };
+    for (const cmd of block.cmds as PlanCmd[]) {
+      if (cmd[0] === "stop") {
+        blocks.push(cur);
+        cur = { ...block, cmds: [] };
+        continue;
+      }
+      cur.cmds.push(cmd);
+    }
+    blocks.push(cur);
+  }
+  return { ...plan, blocks };
+}
+
 function buildSource(plan: StitchPlan): { source: Stitch[]; threads: number[] } {
   const source: Stitch[] = [];
   const threads: number[] = [];
@@ -212,9 +237,9 @@ function buildSource(plan: StitchPlan): { source: Stitch[]; threads: number[] } 
         continue;
       }
       if (cmd[0] === "stop") {
-        // STOP (appliqué pause) isn't encoded natively yet — callers route those
-        // plans to the Python path. Guard, don't guess.
-        throw new Error("native PES: STOP command not supported");
+        // encodePes splits blocks at STOPs before lowering (splitBlocksAtStops);
+        // reaching one here means a caller bypassed that. Guard, don't guess.
+        throw new Error("native PES: STOP must be split into blocks first");
       }
       source.push([cmd[1], cmd[2], cmd[0] === "s" ? STITCH : JUMP]);
     }
@@ -824,7 +849,7 @@ function writePec(
  * plan→pattern mapping produces.
  */
 export function encodePes(plan: StitchPlan, info: PesHeaderInfo = {}): Uint8Array {
-  const { stitches, threads } = flattenPlan(plan);
+  const { stitches, threads } = flattenPlan(splitBlocksAtStops(plan));
   const label = info.label ?? "Untitled";
 
   // Per-thread PEC chart index for the vector segments (against the full chart,

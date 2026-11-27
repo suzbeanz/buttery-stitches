@@ -825,6 +825,26 @@ function ObjectProperties({
             min={0}
             onChange={(v) => onParam({ pushComp: v })}
           />
+          <Field label="Emboss pattern">
+            <select
+              value={p.satinPattern ?? DEFAULT_PARAMS.satinPattern}
+              onChange={(e) => onParam({ satinPattern: e.target.value })}
+              className="select"
+              title="Sinks a pattern into the satin as relief — extra needle points along the motif lines, same thread."
+            >
+              <option value="none">None</option>
+              <MotifOptions />
+            </select>
+          </Field>
+          {p.satinPattern && p.satinPattern !== "none" && (
+            <NumberField
+              label="Pattern size (mm)"
+              value={p.motifSizeMm ?? DEFAULT_PARAMS.motifSizeMm}
+              step={0.5}
+              min={1}
+              onChange={(v) => onParam({ motifSizeMm: v })}
+            />
+          )}
         </>
       )}
 

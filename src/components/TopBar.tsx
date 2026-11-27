@@ -539,7 +539,7 @@ export default function TopBar({
       <input
         ref={importInput}
         type="file"
-        accept=".embproj,.pes,.dst,.jef,.exp,.vp3,.tbf,.t01,application/json"
+        accept=".embproj,.pes,.dst,.jef,.exp,.vp3,.tbf,.t01,.xxx,.u01,application/json"
         aria-label="Import a design file"
         className="hidden"
         onChange={onImportFile}

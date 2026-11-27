@@ -198,8 +198,10 @@ describe("encodePes (v1)", () => {
     expect(subBlockStart + len).toBeLessThanOrEqual(bytes.length);
   });
 
-  it("throws on an appliqué STOP (caller routes those to the Python path)", () => {
-    expect(() => encodePes({ blocks: [{ rgb: 0, cmds: [["s", 0, 0], ["stop"]] }] })).toThrow();
+  it("encodes an appliqué STOP natively (a colour change to the same thread)", () => {
+    const withStop = encodePes({ blocks: [{ rgb: 0, cmds: [["s", 0, 0], ["s", 10, 0], ["stop"], ["s", 20, 0]] }] });
+    const split = encodePes({ blocks: [{ rgb: 0, cmds: [["s", 0, 0], ["s", 10, 0]] }, { rgb: 0, cmds: [["s", 20, 0]] }] });
+    expect(Array.from(withStop)).toEqual(Array.from(split));
   });
 
   it("stamps the design label into the PEC LA: field, sanitized to printable ASCII", () => {

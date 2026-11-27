@@ -33,6 +33,8 @@ const FORMAT_BRAND: Record<EmbFormat, string> = {
   vp3: "Husqvarna · Pfaff",
   tbf: "Barudan",
   t01: "Tajima · Pfaff",
+  xxx: "Singer",
+  u01: "Barudan · Toyota",
 };
 
 const STAGE_LABEL: Record<LoadStage, string> = {

@@ -103,8 +103,9 @@ describe("encodeDst", () => {
     expect(co?.[1]).toBe("1");
   });
 
-  it("throws on an appliqué STOP (caller routes those to the Python path)", () => {
-    expect(() => encodeDst({ blocks: [{ rgb: 0, cmds: [["s", 0, 0], ["stop"]] }] })).toThrow();
+  it("encodes an appliqué STOP natively as a colour-change pause", () => {
+    const bytes = encodeDst({ blocks: [{ rgb: 0, cmds: [["s", 0, 0], ["s", 10, 0], ["stop"], ["s", 20, 0]] }] });
+    expect(new TextDecoder().decode(bytes.slice(0, 512))).toMatch(/CO:\s*1\r/);
   });
 
   it("ST: counts every machine record (stitches, jumps, trims, color changes), not just penetrations", () => {

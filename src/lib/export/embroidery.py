@@ -29,6 +29,8 @@ _WRITERS = {
     "exp": pe.write_exp,
     "vp3": pe.write_vp3,
     "tbf": pe.write_tbf,  # Barudan (carries colors; thread change = NEEDLE_SET)
+    "xxx": pe.write_xxx,  # Singer
+    "u01": pe.write_u01,  # Barudan (needle-set thread changes, like TBF)
 }
 
 _READERS = {
@@ -38,6 +40,8 @@ _READERS = {
     "exp": pe.read_exp,
     "vp3": pe.read_vp3,
     "tbf": pe.read_tbf,
+    "xxx": pe.read_xxx,
+    "u01": pe.read_u01,
 }
 
 

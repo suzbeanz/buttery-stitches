@@ -134,6 +134,10 @@ export interface EmbObjectParams {
   /** carve: a motif id carved into a tatami/gradient fill as un-penetrated relief
    *  grooves, or "none" (default). */
   carve?: string;
+  /** satin: emboss a motif INTO the column (pattern-within-satin) — extra
+   *  penetrations along the motif lines sink the pattern into the glossy satin
+   *  as relief. A motif id, or "none" (default). Cell size = motifSizeMm. */
+  satinPattern?: string;
   /** running: repeat a motif along the line (decorative motif run), or "none". */
   motifRun?: string;
   /** appliqué: stitch the shape as placement run → STOP (lay fabric) → tackdown
@@ -332,6 +336,7 @@ export const DEFAULT_PARAMS: Required<EmbObjectParams> = {
   applique: false,
   crossSizeMm: 2.5,
   laydown: "auto",
+  satinPattern: "none",
 };
 
 /**
@@ -405,5 +410,6 @@ export function resolveParams(
     applique: params.applique ?? DEFAULT_PARAMS.applique,
     crossSizeMm: safeLen(params.crossSizeMm, DEFAULT_PARAMS.crossSizeMm, 1.5, 4),
     laydown: params.laydown ?? DEFAULT_PARAMS.laydown,
+    satinPattern: params.satinPattern ?? DEFAULT_PARAMS.satinPattern,
   };
 }

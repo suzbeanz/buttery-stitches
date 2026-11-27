@@ -135,3 +135,37 @@ describe("laydown foundation (pile fabric)", () => {
     expect(count(rect(0, 0, 40, 30, { fillStyle: "sketch", laydown: "on" }))).toBe(0);
   });
 });
+
+describe("pattern-within-satin (emboss)", () => {
+  const satin = (params: EmbObject["params"]): EmbObject => ({
+    id: "s",
+    name: "s",
+    type: "satin",
+    colorId: "c1",
+    paths: [
+      [{ x: 0, y: 0 }, { x: 60, y: 0 }],
+      [{ x: 0, y: 8 }, { x: 60, y: 8 }],
+    ],
+    params: { underlay: false, ...params },
+    visible: true,
+  });
+
+  it("adds penetrations along the motif while keeping the column's footprint", () => {
+    const plain = generateObjectRuns(satin({}))[0].pts;
+    const emb = generateObjectRuns(satin({ satinPattern: "diamond", motifSizeMm: 4 }))[0].pts;
+    expect(emb.length).toBeGreaterThan(plain.length * 1.2);
+    const ys = (pts: { y: number }[]) => [Math.min(...pts.map((p) => p.y)), Math.max(...pts.map((p) => p.y))];
+    expect(ys(emb)).toEqual(ys(plain));
+  });
+
+  it("never creates a stitch shorter than the emboss floor", () => {
+    const emb = generateObjectRuns(satin({ satinPattern: "wave", motifSizeMm: 3 }))[0].pts;
+    const plain = generateObjectRuns(satin({}))[0].pts;
+    const minPlain = Math.min(...segs(plain));
+    for (const d of segs(emb)) expect(d).toBeGreaterThanOrEqual(Math.min(0.8, minPlain) - 1e-9);
+  });
+
+  it("is a no-op when the pattern is none", () => {
+    expect(generateObjectRuns(satin({ satinPattern: "none" }))[0].pts).toEqual(generateObjectRuns(satin({}))[0].pts);
+  });
+});

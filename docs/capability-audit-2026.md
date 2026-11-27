@@ -330,12 +330,19 @@ pure work (some of it licensing), not insight.
 
 ---
 
+> **Progress log 13 (2026-11) — formats & stitch types.** Native EXP writer;
+> appliqué STOPs now export natively in DST (colour-change pause) and PES
+> (same-thread colour change, byte-identical to pyembroidery 1.5.1); Singer XXX
+> and Barudan U01 added (Python path, import + export). All native writers
+> re-verified against pyembroidery with `scripts/oracle-native.{ts,py}`.
+> Cross-stitch fill, laydown foundation, and emboss satin landed.
+
 ## 7. Missing stitch types
 
 - **Cross-stitch** — ✅ landed 2026-11: `fillStyle: "cross"`, one X per grid cell (1.5–4 mm), two-pass row method, no jumps inside a span.
 - **Chenille** — absent. An entire Wilcom product tier (out of scope per internal roadmap,
   reasonable to defer).
-- **Pattern-within-satin** (relief points inside a satin column) — absent.
+- **Pattern-within-satin** (relief points inside a satin column) — ✅ landed 2026-11: satin "Emboss pattern" pins the throws along any motif (min 0.8 mm pieces).
 
 ---
 
