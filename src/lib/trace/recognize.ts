@@ -23,14 +23,35 @@ export interface Recognized {
   angleDeg: number;
 }
 
+/**
+ * AREA centroid of a closed ring. Deliberately NOT the vertex mean: a traced
+ * outline's vertices are unevenly spaced (dense along a noisy/anti-aliased
+ * stretch, sparse along a clean arc), and a vertex mean is dragged toward the
+ * dense side — every primitive fitted about it lands shifted. On a JPEG badge
+ * that shifted a snapped ring by ~2mm, so the band sewed 4.7mm wide on one side
+ * and 0.4mm on the other. The area centroid depends only on the shape.
+ */
 function centroid(ring: Path): Point {
+  let a2 = 0;
+  let cx = 0;
+  let cy = 0;
+  const n = ring.length;
+  for (let i = 0; i < n; i++) {
+    const p = ring[i];
+    const q = ring[(i + 1) % n];
+    const cross = p.x * q.y - q.x * p.y;
+    a2 += cross;
+    cx += (p.x + q.x) * cross;
+    cy += (p.y + q.y) * cross;
+  }
+  if (Math.abs(a2) > 1e-9) return { x: cx / (3 * a2), y: cy / (3 * a2) };
   let x = 0;
   let y = 0;
   for (const p of ring) {
     x += p.x;
     y += p.y;
   }
-  return { x: x / ring.length, y: y / ring.length };
+  return { x: x / n, y: y / n };
 }
 
 function dist(a: Point, b: Point): number {

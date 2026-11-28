@@ -237,7 +237,7 @@ export function tracedataToObjects(
   }
 
   const colors: ThreadColor[] = [];
-  const built: { object: EmbObject; area: number; stroke: boolean }[] = [];
+  const built: { object: EmbObject; area: number; stroke: boolean; bg?: boolean }[] = [];
 
   // Human hue names for the palette ("Red", "Light Blue", "Black") so the
   // dialog's color list reads at a glance; duplicates get a counter. The
@@ -423,7 +423,12 @@ export function tracedataToObjects(
     // (The SVG import already names by colour; this brings the raster path level.)
     const colorName = color.name || `Color ${ci + 1}`;
     if (fillRings.length > 0) {
-      built.push({ object: makeObjectFromPaths("fill", fillRings, colorId, `${colorName} fill`), area: fillArea, stroke: false });
+      built.push({
+        object: makeObjectFromPaths("fill", fillRings, colorId, `${colorName} fill`),
+        area: fillArea,
+        stroke: false,
+        bg: isBackground,
+      });
       used = true;
     }
     if (strokeRings.length > 0) {
@@ -452,6 +457,23 @@ export function tracedataToObjects(
     }
     if (used) colors.push(color);
   });
+
+  // PAPER INSIDE THE LINES. In a pure line drawing (every non-background colour
+  // is line art — a leaf outline, a colouring-page sketch), the regions the
+  // lines enclose are the PAGE, not artwork: filling them sews a solid white
+  // patch inside the drawing that nobody drew. Flag them like the halo ring —
+  // skipped by default, one tap to keep (a white face on dark fabric is a real
+  // choice). Narrow on purpose: any solid non-background fill (a black badge
+  // with white lettering) means the light regions are deliberate, so nothing
+  // is flagged.
+  const nonBg = built.filter((b) => !b.bg);
+  if (nonBg.length > 0 && nonBg.every((b) => b.stroke)) {
+    for (const b of built) {
+      if (!b.bg || b.stroke || b.object.suspectedBackground) continue;
+      b.object.suspectedBackground = true;
+      b.object.name = `${b.object.name.replace(/ fill$/, "")} inside the lines (paper?)`;
+    }
+  }
 
   // Sew solid fills first (largest → smallest), then all line-art strokes, so the
   // outlines and detail land crisply ON TOP of the fills instead of being buried.

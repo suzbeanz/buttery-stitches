@@ -737,6 +737,11 @@ function seedMidpoint(cl: Path): Point {
  * strokes straddled the threshold and mixed weak runs with bleeding satin.
  */
 const RUNNING_COLUMN_MM = 0.75;
+/** A lettering object sews ALL its strokes as satin when its median stroke is
+ *  at least this wide (mm), and all as bean runs below — one decision per word
+ *  (see textAllSatin). Equal to the line-art satin threshold: a 0.55mm stroke
+ *  floored to RUNNING_COLUMN_MM reads as bold small type, not a blob. */
+const TEXT_SATIN_MEDIAN_MIN_MM = 0.55;
 /** Stitch length for hairline centerline runs: small-glyph curves need shorter
  *  steps than the general run default or the run cuts corners visibly. */
 const HAIRLINE_RUN_STITCH_MM = 1.2;
@@ -972,6 +977,41 @@ function beanPath(line: Point[], repeats: number): Point[] {
   return out;
 }
 
+/** Narrowest measured column (mm) that widenThrows will widen — see there. */
+const WIDEN_MIN_SOURCE_MM = 0.35;
+
+/** Floor a satin column's rendered width at `minW` mm: each throw point is
+ *  pushed away from its nearest centerline point. Applied to the THROWS only,
+ *  so acceptance/coverage gates keep judging the measured geometry. */
+function widenThrows(c: SatinColumn, minW: number): Point[] {
+  // Only a real stroke is widened: a junction STUB measures near-zero width,
+  // and scaling it by minW/width flung its throws millimetres past the glyph
+  // (a 0.1mm stub → ×7.5). Below WIDEN_MIN_SOURCE_MM the column sews as-is.
+  if (c.widthMm < WIDEN_MIN_SOURCE_MM || c.widthMm >= minW) return c.throws;
+  const f = minW / c.widthMm - 1;
+  return c.throws.map((q) => {
+    let best = c.centerline[0];
+    let bd = Infinity;
+    for (let i = 1; i < c.centerline.length; i++) {
+      const a = c.centerline[i - 1];
+      const b2 = c.centerline[i];
+      const dx = b2.x - a.x;
+      const dy = b2.y - a.y;
+      const len2 = dx * dx + dy * dy;
+      let t = len2 > 0 ? ((q.x - a.x) * dx + (q.y - a.y) * dy) / len2 : 0;
+      t = t < 0 ? 0 : t > 1 ? 1 : t;
+      const px2 = a.x + t * dx;
+      const py2 = a.y + t * dy;
+      const d = (q.x - px2) ** 2 + (q.y - py2) ** 2;
+      if (d < bd) {
+        bd = d;
+        best = { x: px2, y: py2 };
+      }
+    }
+    return { x: q.x + (q.x - best.x) * f, y: q.y + (q.y - best.y) * f };
+  });
+}
+
 /**
  * The runs for a single object. Splitting a fill into its regions (and underlay
  * from top) here is what lets `generateDesign` jump between them. The `fabric`
@@ -1194,6 +1234,33 @@ export function generateObjectRuns(
   // gates (median stroke width, coverage) still decide; a region they reject
   // falls back to tatami exactly as before. An explicit fillStyle wins.
   const autoStyle = object.params.fillStyle === undefined;
+  const columnsFor = (region: Path[]): SatinColumn[] =>
+    satin || (autoStyle && meanStrokeWidthMm(region) <= AUTO_SATIN_MAX_WIDTH_MM)
+      ? acceptableSatin(
+          region,
+          density,
+          fabric.pullMul,
+          authoredForRegion(object, region),
+          // Text gets the line-art REGULARIZED columns: constant width
+          // around each stroke's median with stiffly-smoothed centerlines —
+          // script faces bead-and-pinch without it.
+          p.lineArt || !!object.text,
+        )
+      : [];
+  // LETTERING CONSISTENCY: a word decides running-vs-satin ONCE, from the
+  // median stroke width over all its letters. Per-stroke decisions straddle the
+  // threshold at small sizes (Oswald at 4.6mm: 0.6mm bars, 0.8mm stems) and
+  // sewed an E as thin runs beside a satin T. When the word is satin-weight,
+  // every stroke is satin and the thin ones are widened to the satin floor —
+  // the professional "embolden small type" move; a genuinely hairline word
+  // stays a bean run throughout.
+  const textColumns = object.text && !p.lineArt && !crossMode ? regions.map(columnsFor) : null;
+  const textAllSatin = (() => {
+    if (!textColumns) return null;
+    const widths = textColumns.flat().map((c) => c.widthMm).sort((a, b) => a - b);
+    if (widths.length === 0) return null;
+    return widths[Math.floor(widths.length / 2)] >= TEXT_SATIN_MEDIAN_MIN_MM;
+  })();
   regions.forEach((region, regionIdx) => {
     if (crossMode) {
       // Grid follows a painted Direction when there is one, else the Angle field
@@ -1211,19 +1278,7 @@ export function generateObjectRuns(
       }
       return;
     }
-    const columns =
-      satin || (autoStyle && meanStrokeWidthMm(region) <= AUTO_SATIN_MAX_WIDTH_MM)
-        ? acceptableSatin(
-            region,
-            density,
-            fabric.pullMul,
-            authoredForRegion(object, region),
-            // Text gets the line-art REGULARIZED columns: constant width
-            // around each stroke's median with stiffly-smoothed centerlines —
-            // script faces bead-and-pinch without it.
-            p.lineArt || !!object.text,
-          )
-        : [];
+    const columns = textColumns ? textColumns[regionIdx] : columnsFor(region);
     const usingSatin = columns.length > 0;
     const contour = !usingSatin && p.fillStyle === "contour";
     const travelMax = usingSatin ? 8 : 6;
@@ -1347,32 +1402,7 @@ export function generateObjectRuns(
         // Applied to the THROWS, not the medial rails — the acceptance,
         // redundancy and coverage gates keep judging the measured geometry
         // (flooring the rails there dropped whole branches: cov 0.99 -> 0.92).
-        const widen = (c: SatinColumn): Point[] => {
-          if (c.widthMm <= 0 || c.widthMm >= LINE_ART_MIN_RENDER_MM) return c.throws;
-          const f = LINE_ART_MIN_RENDER_MM / c.widthMm - 1;
-          return c.throws.map((q) => {
-            // Push each throw point away from its nearest centerline point.
-            let best = c.centerline[0];
-            let bd = Infinity;
-            for (let i = 1; i < c.centerline.length; i++) {
-              const a = c.centerline[i - 1];
-              const b2 = c.centerline[i];
-              const dx = b2.x - a.x;
-              const dy = b2.y - a.y;
-              const len2 = dx * dx + dy * dy;
-              let t = len2 > 0 ? ((q.x - a.x) * dx + (q.y - a.y) * dy) / len2 : 0;
-              t = t < 0 ? 0 : t > 1 ? 1 : t;
-              const px2 = a.x + t * dx;
-              const py2 = a.y + t * dy;
-              const d = (q.x - px2) ** 2 + (q.y - py2) ** 2;
-              if (d < bd) {
-                bd = d;
-                best = { x: px2, y: py2 };
-              }
-            }
-            return { x: q.x + (q.x - best.x) * f, y: q.y + (q.y - best.y) * f };
-          });
-        };
+        const widen = (c: SatinColumn): Point[] => widenThrows(c, LINE_ART_MIN_RENDER_MM);
         tops = keep.map((c) =>
           p.sparkle
             ? // SPARKLE: one sparse pass down the centerline, always — the fur
@@ -1393,7 +1423,9 @@ export function generateObjectRuns(
         // 4mm glyph's 0.55mm stroke is one thread wide, and satin would bleed
         // past the letterform while a single run reads weak and broken.
         tops = keep.map((c) =>
-          c.widthMm < runMax
+          textAllSatin === true
+            ? widenThrows(c, runMax)
+            : textAllSatin === false || c.widthMm < runMax
             ? beanPath(
                 deloopRun(runningStitch(c.centerline, Math.min(stitchLength, HAIRLINE_RUN_STITCH_MM), true)),
                 LINE_ART_BEAN_REPEATS,
@@ -2185,6 +2217,50 @@ export function generateDesign(
     const qy = sa.y + t * dy - p.y;
     return qx * qx + qy * qy;
   };
+  // LINE-ART coverage is its STITCHES, not its polygon. A traced outline
+  // network is stored as one multi-ring polygon whose rings can legitimately
+  // overlap (a cheek outline crossing the face outline), and the even-odd
+  // inside test then reports whole faces as "ink" — the router sent dark
+  // travels straight across a fox's orange face because of it. The network
+  // sews as centerline strokes, so a point is on its ink only when it lies near
+  // one of those top stitches (satin throws span the stroke; a bean run is its
+  // own thread width). Segments are bucketed on a coarse grid per object.
+  const STROKE_BUCKET = 2; // mm
+  // How far from a stroke's stitches a travel still rides it: ~one stroke
+  // half-width. Strokes stop a hair short of each other at junctions (push
+  // comp, mend wedges), so the polygon-edge slack (0.45) would cut a connected
+  // network at every joint; 0.7 rides the joints and still rejects any real
+  // bare gap (a face, a kerning gap) by millimetres.
+  const LINE_ART_COVER_SLACK2 = 0.7 * 0.7;
+  const strokeIndex = new Map<string, Map<number, [Point, Point][]>>();
+  for (const d of drawn) {
+    if (!d.object.params.lineArt || d.object.type !== "fill" || d.underlay) continue;
+    let idx = strokeIndex.get(d.object.id);
+    if (!idx) strokeIndex.set(d.object.id, (idx = new Map()));
+    for (let k = 1; k < d.pts.length; k++) {
+      const a = d.pts[k - 1];
+      const b = d.pts[k];
+      const gx0 = Math.floor(Math.min(a.x, b.x) / STROKE_BUCKET);
+      const gx1 = Math.floor(Math.max(a.x, b.x) / STROKE_BUCKET);
+      const gy0 = Math.floor(Math.min(a.y, b.y) / STROKE_BUCKET);
+      const gy1 = Math.floor(Math.max(a.y, b.y) / STROKE_BUCKET);
+      for (let gy = gy0; gy <= gy1; gy++)
+        for (let gx = gx0; gx <= gx1; gx++) {
+          const key = gy * 100003 + gx;
+          let list = idx.get(key);
+          if (!list) idx.set(key, (list = []));
+          list.push([a, b]);
+        }
+    }
+  }
+  const nearStroke = (p: Point, objectId: string, slack2: number): boolean => {
+    const idx = strokeIndex.get(objectId);
+    if (!idx) return false;
+    const list = idx.get(Math.floor(p.y / STROKE_BUCKET) * 100003 + Math.floor(p.x / STROKE_BUCKET));
+    if (!list) return false;
+    for (const [a, b] of list) if (distSqToSeg(p, a, b) <= slack2) return true;
+    return false;
+  };
   function polylineCovered(pts: Point[], colorId: string, afterOrder: number): boolean {
     const cover = fills.filter(
       (o) => o.colorId === colorId || (drawOrder.get(o.id) ?? -1) > afterOrder,
@@ -2192,9 +2268,14 @@ export function generateDesign(
     if (cover.length === 0) return false;
     const slack2 = COVER_EDGE_SLACK_MM * COVER_EDGE_SLACK_MM;
     const onInk = (p: Point): boolean => {
-      for (const o of cover) if (pointInRings(p, o.paths)) return true;
+      for (const o of cover) {
+        if (strokeIndex.has(o.id)) {
+          if (nearStroke(p, o.id, LINE_ART_COVER_SLACK2)) return true;
+        } else if (pointInRings(p, o.paths)) return true;
+      }
       // Not inside — near enough to an ink edge that the thread still rides it?
       for (const o of cover) {
+        if (strokeIndex.has(o.id)) continue; // judged by its stitches above
         for (const ring of o.paths) {
           for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
             if (distSqToSeg(p, ring[i], ring[j]) <= slack2) return true;
@@ -2293,6 +2374,26 @@ export function generateDesign(
         if (isSame) same[idx] = 1;
         else if (order > later[idx]) later[idx] = order;
       };
+      // Line-art: its STITCHES are its coverage (see strokeIndex) — mark the
+      // cells along each top stitch, never the multi-ring polygon interior.
+      const strokes = strokeIndex.get(o.id);
+      if (strokes) {
+        const seen = new Set<[Point, Point]>();
+        for (const list of strokes.values())
+          for (const seg of list) {
+            if (seen.has(seg)) continue;
+            seen.add(seg);
+            const [sa, sb] = seg;
+            const n = Math.max(1, Math.ceil(distance(sa, sb) / (COVERAGE_CELL / 2)));
+            for (let k = 0; k <= n; k++) {
+              const t = k / n;
+              const gx = Math.round((sa.x + (sb.x - sa.x) * t - minX) / COVERAGE_CELL);
+              const gy = Math.round((sa.y + (sb.y - sa.y) * t - minY) / COVERAGE_CELL);
+              if (gx >= 0 && gy >= 0 && gx < w && gy < h) mark(gy * w + gx);
+            }
+          }
+        continue;
+      }
       // Interior: cell centers inside the rings.
       const b = pathsBounds(o.paths);
       if (!b) continue;
@@ -2318,6 +2419,50 @@ export function generateDesign(
     const grid = { minX, minY, w, h, same, later };
     covByColor.set(colorId, grid);
     return grid;
+  }
+  // SEWN-GROUND tracker. "Same-colour coverage" alone treats a travel as hidden
+  // wherever its colour's fill polygon lies — but only ground whose rows are
+  // still TO COME actually buries it; a travel over rows already sewn lies ON
+  // TOP of the finished fill as a raised line (measured: 24–37% of all travel
+  // length on traced logos/cartoons sat on top this way). Track, per colour, the
+  // cells top stitching has already covered, and make the router pay to cross
+  // them so it threads through ground the later rows will hide.
+  const SEWN_COST = 5;
+  const sewnByColor = new Map<string, Uint8Array>();
+  function markSewn(colorId: string, a: Point, b: Point): void {
+    const c = coverage(colorId);
+    if (!c) return;
+    let s = sewnByColor.get(colorId);
+    if (!s) sewnByColor.set(colorId, (s = new Uint8Array(c.w * c.h)));
+    const n = Math.max(1, Math.ceil(distance(a, b) / (COVERAGE_CELL / 2)));
+    for (let k = 0; k <= n; k++) {
+      const t = k / n;
+      const gx = Math.round((a.x + (b.x - a.x) * t - c.minX) / COVERAGE_CELL);
+      const gy = Math.round((a.y + (b.y - a.y) * t - c.minY) / COVERAGE_CELL);
+      if (gx >= 0 && gy >= 0 && gx < c.w && gy < c.h) s[gy * c.w + gx] = 1;
+    }
+  }
+  /** mm of a polyline lying on already-sewn same-colour ground (≈, 0.5mm samples). */
+  function sewnLength(pts: Point[], colorId: string): number {
+    const s = sewnByColor.get(colorId);
+    const c = s ? coverage(colorId) : null;
+    if (!s || !c) return 0;
+    let len = 0;
+    for (let k = 1; k < pts.length; k++) {
+      const a = pts[k - 1];
+      const b = pts[k];
+      const d = distance(a, b);
+      const n = Math.max(1, Math.ceil(d / (COVERAGE_CELL / 2)));
+      let hit = 0;
+      for (let j = 1; j <= n; j++) {
+        const t = (j - 0.5) / n;
+        const gx = Math.round((a.x + (b.x - a.x) * t - c.minX) / COVERAGE_CELL);
+        const gy = Math.round((a.y + (b.y - a.y) * t - c.minY) / COVERAGE_CELL);
+        if (gx >= 0 && gy >= 0 && gx < c.w && gy < c.h && s[gy * c.w + gx]) hit++;
+      }
+      len += (d * hit) / n;
+    }
+    return len;
   }
   const cellCovered = (c: Grid, gx: number, gy: number, afterOrder: number) =>
     gx >= 0 &&
@@ -2388,6 +2533,7 @@ export function generateDesign(
       }
       return top;
     };
+    const sewnHere = sewnByColor.get(colorId);
     gScore[startCell] = 0;
     push(distance(ptOf(startCell), goalP), startCell);
     let explored = 0;
@@ -2409,9 +2555,12 @@ export function generateDesign(
           const ngy = cgy + dy;
           if (!cellCovered(c, ngx, ngy, afterOrder)) continue;
           const ni = ngy * w + ngx;
-          const step = (dx === 0 || dy === 0 ? 1 : Math.SQRT2) * COVERAGE_CELL;
+          // Already-sewn same-colour ground costs SEWN_COST× — the route bends
+          // through rows still to come (buried) whenever such a corridor exists.
+          const step =
+            (dx === 0 || dy === 0 ? 1 : Math.SQRT2) * COVERAGE_CELL * (sewnHere && sewnHere[ni] ? SEWN_COST : 1);
           const ng = base + step;
-          if (ng < gScore[ni] && ng <= ROUTE_CAP) {
+          if (ng < gScore[ni] && ng <= ROUTE_CAP * SEWN_COST) {
             gScore[ni] = ng;
             came[ni] = cur;
             push(ng + distance(ptOf(ni), goalP), ni);
@@ -2428,11 +2577,21 @@ export function generateDesign(
     for (let i = goalCell; i !== -1; i = came[i]) cells.push(i);
     cells.reverse();
     const centers = cells.map(ptOf);
+    // Sewn ground along the cell chain (prefix, in cells ≈ mm): a line-of-sight
+    // shortcut may not lay MORE of the travel on finished stitching than the
+    // chain it replaces, or simplification would undo the detour.
+    const sewnPrefix = [0];
+    for (let k = 0; k < cells.length; k++) sewnPrefix.push(sewnPrefix[k] + (sewnHere && sewnHere[cells[k]] ? COVERAGE_CELL : 0));
     const way: Point[] = [a];
     let anchor = a;
+    let anchorIdx = 0;
+    const legOk = (k: number) =>
+      coveredBetween(anchor, centers[k], colorId, afterOrder) &&
+      sewnLength([anchor, centers[k]], colorId) <= sewnPrefix[k + 1] - sewnPrefix[anchorIdx] + COVERAGE_CELL;
     for (let k = 1; k < centers.length; k++) {
-      if (!coveredBetween(anchor, centers[k], colorId, afterOrder)) {
+      if (!legOk(k)) {
         anchor = centers[k - 1];
+        anchorIdx = k - 1;
         way.push(anchor);
       }
     }
@@ -2506,6 +2665,19 @@ export function generateDesign(
       // design's coverage and bury the travel (the pro move) instead of cutting.
       if (!travelPath && !d.trimGaps && !colorChanged && gap > jumpThreshold && gap <= ROUTE_CAP) {
         travelPath = routeUnderCoverage(prevPoint, start, col, drawOrder.get(object.id) ?? di);
+      } else if (travelPath && hiddenTravel && !intraTravel && !shortTravel) {
+        // A straight covered move can still lie ON TOP of rows already sewn.
+        // When a detour through ground still to come buries most of it — and
+        // isn't an absurd walk — take the detour instead.
+        const exposed = sewnLength(travelPath, col);
+        if (exposed > 2) {
+          const alt = routeUnderCoverage(prevPoint, start, col, drawOrder.get(object.id) ?? di);
+          if (alt) {
+            let altLen = 0;
+            for (let k = 1; k < alt.length; k++) altLen += distance(alt[k - 1], alt[k]);
+            if (altLen <= gap * 2.5 + 10 && sewnLength(alt, col) < exposed - 2) travelPath = alt;
+          }
+        }
       }
       if (travelPath) {
         // No pitch ramp on buried travels: they're invisible, and their proven
@@ -2540,7 +2712,7 @@ export function generateDesign(
       pushTie(out, start, pts[1] ?? start, { id: object.id, colorId: col });
     }
 
-    pts.forEach((pt) => {
+    pts.forEach((pt, k) => {
       out.push({
         x: pt.x,
         y: pt.y,
@@ -2548,6 +2720,9 @@ export function generateDesign(
         objectId: object.id,
         underlay: d.underlay,
       });
+      // Top stitching (not underlay — the top pass still covers that) marks its
+      // ground as sewn for the travel router.
+      if (!d.underlay && k > 0 && fills.length > 0) markSewn(col, pts[k - 1], pt);
     });
 
     // Appliqué STOP: pause the machine here (lay or trim the fabric) at the last

@@ -14,7 +14,8 @@ import {
   furObjects,
   type DigitizeDetail,
 } from "../lib/trace";
-import { ocrWords } from "../lib/trace/ocr";
+import { ocrWords, readTextLines } from "../lib/trace/ocr";
+import { prepareLineForOcr, cleanOcrText } from "../lib/trace/ocrPrep";
 import { recognizeTextObjects, applyTextRecognition } from "../lib/trace/textRecognize";
 import {
   detectTextClusters,
@@ -145,6 +146,13 @@ export default function AutoDigitizeDialog({
   // "keep original letterforms" mode: guide clean satin down the TRACED letter
   // shapes (their type, our stitch quality) instead of re-setting in our font.
   const [textKeepShapes, setTextKeepShapes] = useState(false);
+  // AUTO-READ: each detected text area is OCR'd on its own (cropped, levelled,
+  // dark-on-light) and its box PRE-FILLED, so the default result is crisp
+  // lettering instead of traced pixels — the user only checks the spelling.
+  // Boxes the user has typed in are never overwritten.
+  const [ocrStatus, setOcrStatus] = useState<"idle" | "reading" | "read" | "unread">("idle");
+  const [autoReadIds, setAutoReadIds] = useState<Set<string>>(new Set());
+  const userTypedIds = useRef<Set<string>>(new Set());
   const [font, setFont] = useState<Font | null>(null);
   // Power tools (per-color stitch style, palette merge/match) stay tucked until
   // asked for, so the first view is calm and most users never need them.
@@ -396,6 +404,9 @@ export default function AutoDigitizeDialog({
         // Offer the text-retype assist for any text-like clusters in the trace.
         setTextClusters(detectTextClusters(finalObjects));
         setTextAssign({}); // fresh trace = fresh cluster ids
+        setAutoReadIds(new Set());
+        userTypedIds.current = new Set();
+        setOcrStatus("idle");
         setError(
           objects.length === 0
             ? "No shapes found. Try more colors or turn off background removal."
@@ -413,6 +424,43 @@ export default function AutoDigitizeDialog({
       clearTimeout(handle);
     };
   }, [imageData, svgShapes, isSvg, numColors, removeBackground, detail, recognizeText, hoop.wMm, hoop.hMm, hoop.name, method, furOverlap]);
+
+  // AUTO-READ the detected text areas once the user is past the Image step
+  // (settings mostly final, so the trace — and its cluster ids — are stable).
+  useEffect(() => {
+    if (step < 1 || textClusters.length === 0 || !srcCanvas || !mmMap) return;
+    let alive = true;
+    setOcrStatus("reading");
+    const crops = textClusters.map((cl) => cropClusterForOcr(srcCanvas, mmMap, cl));
+    const usable = crops.map((c, i) => [c, i] as const).filter((e): e is readonly [HTMLCanvasElement, number] => !!e[0]);
+    readTextLines(usable.map(([c]) => c))
+      .then((readings) => {
+        if (!alive) return;
+        const filled: Record<string, string> = {};
+        readings.forEach((r, k) => {
+          const cl = textClusters[usable[k][1]];
+          const text = cleanOcrText(r.text);
+          if (text && r.confidence >= OCR_MIN_CONFIDENCE && !userTypedIds.current.has(cl.id)) filled[cl.id] = text;
+        });
+        const ids = Object.keys(filled);
+        if (ids.length > 0) {
+          setTextAssign((prev) => {
+            const next = { ...prev };
+            for (const id of ids) if (!userTypedIds.current.has(id) && !(next[id] ?? "").trim()) next[id] = filled[id];
+            return next;
+          });
+          setAutoReadIds(new Set(ids));
+        }
+        setOcrStatus(ids.length > 0 ? "read" : "unread");
+      })
+      .catch(() => alive && setOcrStatus("unread"));
+    return () => {
+      alive = false;
+    };
+    // Re-read only when the clusters themselves change (a fresh trace); moving
+    // between steps must not re-run recognition.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [textClusters, srcCanvas, mmMap, step >= 1]);
 
   // Load the lettering font once — the text-retype assist needs it.
   useEffect(() => {
@@ -963,12 +1011,25 @@ export default function AutoDigitizeDialog({
         {step === 2 && textClusters.length > 0 && (
           <fieldset className="mb-4 rounded-sm border-2 border-ink/15 bg-butter-50 p-3">
             <p className="mb-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/50">
-              Text found — type what it says for crisp lettering
+              {ocrStatus === "read"
+                ? "Text found — check the words for crisp lettering"
+                : "Text found — type what it says for crisp lettering"}
             </p>
-            <p className="mb-2 text-[11px] text-navy/55">
-              We spotted {textClusters.length === 1 ? "a text area" : `${textClusters.length} text areas`}.
-              Type the exact words so each sews sharp instead of tracing rough pixels. Leave a box
-              blank to keep the plain trace.
+            <p className="mb-2 text-[11px] text-navy/55" aria-live="polite">
+              {ocrStatus === "reading" ? (
+                <>Reading the {textClusters.length === 1 ? "text" : `${textClusters.length} text areas`}…</>
+              ) : ocrStatus === "read" ? (
+                <>
+                  We read the words for you so they sew as crisp lettering — check the spelling
+                  against each preview. Clear a box to keep the traced shape instead.
+                </>
+              ) : (
+                <>
+                  We spotted {textClusters.length === 1 ? "a text area" : `${textClusters.length} text areas`}.
+                  Type the exact words so each sews sharp instead of tracing rough pixels. Leave a box
+                  blank to keep the plain trace.
+                </>
+              )}
             </p>
             {/* Two ways to make text crisp: re-set it in our clean font, or keep
                 the artwork's own letterforms and lay clean satin down them. */}
@@ -1009,7 +1070,17 @@ export default function AutoDigitizeDialog({
                   <input
                     type="text"
                     value={textAssign[cl.id] ?? ""}
-                    onChange={(e) => setTextAssign((prev) => ({ ...prev, [cl.id]: e.target.value }))}
+                    onChange={(e) => {
+                      userTypedIds.current.add(cl.id);
+                      setAutoReadIds((prev) => {
+                        if (!prev.has(cl.id)) return prev;
+                        const next = new Set(prev);
+                        next.delete(cl.id);
+                        return next;
+                      });
+                      setTextAssign((prev) => ({ ...prev, [cl.id]: e.target.value }));
+                    }}
+                    aria-label={`Text area ${i + 1}${autoReadIds.has(cl.id) ? " (read automatically — check the spelling)" : ""}`}
                     placeholder={`Text area ${i + 1} (${cl.heightMm.toFixed(0)}mm${Math.abs(cl.angleDeg) > 20 ? ", angled" : ""})`}
                     className="min-w-0 flex-1 rounded-sm border border-ink/20 bg-white px-2 py-1 text-sm text-navy placeholder:text-navy/35"
                   />
@@ -1110,8 +1181,8 @@ export default function AutoDigitizeDialog({
                 >
                   <AlertTriangle size={15} className="shrink-0 text-stamp" aria-hidden />
                   <span className="min-w-0 flex-1 basis-40 font-body text-[13px] leading-snug">
-                    &ldquo;{o.name}&rdquo; looks like leftover page background — {excluded ? "skipped" : "kept"}.
-                    {excluded ? " If this ring is part of your design, keep it." : ""}
+                    &ldquo;{o.name}&rdquo; looks like the page showing through, not artwork — {excluded ? "skipped" : "kept"}.
+                    {excluded ? " If it's part of your design (say, a white area on dark fabric), keep it." : ""}
                   </span>
                   <button
                     onClick={() =>
@@ -1386,6 +1457,59 @@ function DigitizePreview({
 /** Thumbnail of one detected text cluster, cropped from the source image via
  *  the same mm mapping the trace used. Rotated clusters show their upright
  *  bounding box — still instantly recognizable. */
+/** Recognition below this tesseract confidence (0–100) is not trusted enough
+ *  to pre-fill a box — the user types it instead (wrong text sewn crisply is
+ *  worse than rough text). */
+const OCR_MIN_CONFIDENCE = 60;
+/** Glyph height (px) the levelled crop is scaled to — tesseract reads best with
+ *  capitals roughly 30–50px tall. */
+const OCR_LINE_HEIGHT_PX = 56;
+
+/** Crop one detected text area out of the source image, rotated level and
+ *  scaled to a recognizer-friendly height, then normalized to black-on-white
+ *  (see prepareLineForOcr). Null when the area is degenerate or canvas fails. */
+function cropClusterForOcr(
+  src: HTMLCanvasElement,
+  map: { mmPerPx: number; offsetX: number; offsetY: number },
+  cl: DetectedTextCluster,
+): HTMLCanvasElement | null {
+  const padMm = Math.max(0.6, cl.heightMm * 0.35);
+  const srcH = (cl.heightMm + 2 * padMm) / map.mmPerPx;
+  const srcW = (cl.lengthMm + 2 * padMm) / map.mmPerPx;
+  if (!(srcH > 2 && srcW > 2)) return null;
+  const scale = OCR_LINE_HEIGHT_PX / (cl.heightMm / map.mmPerPx);
+  const W = Math.min(2400, Math.round(srcW * scale));
+  const H = Math.round(srcH * scale);
+  try {
+    const c = document.createElement("canvas");
+    c.width = W;
+    c.height = H;
+    const g = c.getContext("2d");
+    if (!g) return null;
+    g.fillStyle = "#fff";
+    g.fillRect(0, 0, W, H);
+    g.imageSmoothingQuality = "high";
+    g.translate(W / 2, H / 2);
+    g.scale(scale, scale);
+    g.rotate((-cl.angleDeg * Math.PI) / 180);
+    g.translate(-(cl.cx - map.offsetX) / map.mmPerPx, -(cl.cy - map.offsetY) / map.mmPerPx);
+    g.drawImage(src, 0, 0);
+    const prepped = prepareLineForOcr(g.getImageData(0, 0, W, H));
+    if (prepped.inkFraction < 0.02 || prepped.inkFraction > 0.7) return null;
+    const out = document.createElement("canvas");
+    out.width = prepped.image.width;
+    out.height = prepped.image.height;
+    out.getContext("2d")?.putImageData(
+      new ImageData(prepped.image.data as Uint8ClampedArray<ArrayBuffer>, prepped.image.width, prepped.image.height),
+      0,
+      0,
+    );
+    return out;
+  } catch {
+    return null;
+  }
+}
+
 function ClusterThumb({
   cluster,
   src,

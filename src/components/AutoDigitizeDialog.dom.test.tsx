@@ -66,7 +66,12 @@ vi.mock("../lib/trace/svgParse", () => ({
 }));
 // OCR loads a ~2MB tesseract worker — never in jsdom. The lettering-priority
 // tests flip "Recognize text" on, which would otherwise reach for it.
-vi.mock("../lib/trace/ocr", () => ({ ocrWords: vi.fn(async () => []) }));
+vi.mock("../lib/trace/ocr", () => ({
+  ocrWords: vi.fn(async () => []),
+  // Auto-read finds nothing by default (jsdom also can't draw the crops), so
+  // the typed-text path stays what the other tests exercise.
+  readTextLines: vi.fn(async (lines: unknown[]) => lines.map(() => ({ text: "", confidence: 0 }))),
+}));
 // jsdom can't fetch the font — load a real .ttf from disk so the text-retype
 // path actually places lettering (keeps the other tests' fonts.ts constants).
 vi.mock("../lib/text/fonts", async (importActual) => {
@@ -85,6 +90,7 @@ vi.mock("../lib/text/fonts", async (importActual) => {
 import AutoDigitizeDialog from "./AutoDigitizeDialog";
 import { imageDataToObjects, detectLineArt, detectFurArt, livePaintObjects, furObjects } from "../lib/trace";
 import { loadImageData } from "../lib/image";
+import { readTextLines } from "../lib/trace/ocr";
 
 const LINE_ART_YES = {
   isLineArt: true,
@@ -354,6 +360,79 @@ describe("AutoDigitizeDialog (wizard)", () => {
     expect(project.objects).toHaveLength(1);
     expect(project.objects.some((o) => o.id.startsWith("g"))).toBe(false); // rough glyphs gone
     expect(project.objects[0].paths.length).toBeGreaterThan(0); // real lettering geometry
+  });
+
+  it("text auto-read: a confident OCR reading pre-fills the box; a typed box is never overwritten", async () => {
+    // jsdom has no canvas: give the crop path a minimal 2D context whose pixels
+    // read as dark strokes on a light ground, so a crop is produced.
+    // Every other 2D call (the live preview's paths/fills) is a no-op.
+    const ctx = new Proxy(
+      {
+        getImageData: (_x: number, _y: number, w: number, h: number) => {
+        const data = new Uint8ClampedArray(w * h * 4).fill(255);
+        for (let y = Math.floor(h * 0.3); y < Math.floor(h * 0.7); y++)
+          for (let x = Math.floor(w * 0.2); x < Math.floor(w * 0.8); x += 3) {
+            const o = (y * w + x) * 4;
+            data[o] = data[o + 1] = data[o + 2] = 0;
+          }
+          return { width: w, height: h, data };
+        },
+      } as Record<string | symbol, unknown>,
+      {
+        get: (t, k) => (k in t ? t[k] : () => undefined),
+        set: () => true,
+      },
+    );
+    const getCtx = vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(ctx as never);
+    const hadImageData = "ImageData" in globalThis;
+    if (!hadImageData)
+      (globalThis as { ImageData?: unknown }).ImageData = class {
+        constructor(public data: Uint8ClampedArray, public width: number, public height: number) {}
+      };
+    vi.mocked(readTextLines).mockImplementation(async (lines) => lines.map(() => ({ text: "HELLO", confidence: 91 })));
+    try {
+      const glyph = (id: string, x: number) => ({
+        id,
+        name: id,
+        type: "fill" as const,
+        colorId: "c1",
+        paths: [[{ x, y: 0 }, { x: x + 3, y: 0 }, { x: x + 3, y: 4 }, { x, y: 4 }]],
+        params: {},
+        visible: true,
+      });
+      vi.mocked(imageDataToObjects).mockReturnValue({
+        colors: [{ id: "c1", rgb: [20, 20, 20], name: "Black" }],
+        objects: Array.from({ length: 6 }, (_, i) => glyph(`g${i}`, 10 + i * 4.5)),
+      });
+      // A realistically sized raster (the shared mock is a few pixels, where a
+      // 4mm text area is sub-pixel and the crop is rightly rejected).
+      vi.mocked(loadImageData).mockResolvedValueOnce({
+        width: 400,
+        height: 400,
+        data: new Uint8ClampedArray(400 * 400 * 4),
+      } as unknown as ImageData);
+      const onApply = renderDialog();
+      await toColors("6");
+      clickNext();
+      const box = (await screen.findByPlaceholderText(/Text area 1/, {}, { timeout: 2000 })) as HTMLInputElement;
+      // Pre-filled from the reading and labelled for checking.
+      await waitFor(() => expect(box.value).toBe("HELLO"));
+      expect(box.getAttribute("aria-label")).toMatch(/read automatically/);
+      expect(screen.getByText(/We read the words for you/)).toBeTruthy();
+      // The default (untouched) result is crisp lettering, not the rough glyphs.
+      await waitFor(() => expect(previewCount()).toBe("1"));
+      // The user's own edit wins and drops the auto-read label.
+      fireEvent.change(box, { target: { value: "HELL0" } });
+      expect(box.value).toBe("HELL0");
+      expect(box.getAttribute("aria-label")).not.toMatch(/read automatically/);
+      const project = await addArtwork(onApply);
+      expect(project.objects).toHaveLength(1);
+      expect(project.objects[0].text?.content).toBe("HELL0"); // a real, re-editable text object
+    } finally {
+      getCtx.mockRestore();
+      if (!hadImageData) delete (globalThis as { ImageData?: unknown }).ImageData;
+      vi.mocked(readTextLines).mockImplementation(async (lines) => lines.map(() => ({ text: "", confidence: 0 })));
+    }
   });
 
   it("applies only the kept colors", async () => {

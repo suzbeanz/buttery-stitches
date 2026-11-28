@@ -6,6 +6,8 @@
  * unit-testable in node.
  */
 
+import { rgbToLab } from "../thread/match";
+
 export type RGB = [number, number, number];
 
 export interface RasterImage {
@@ -800,6 +802,14 @@ export function quantizeImage(
     labels[i] = data[o + 3] < ALPHA_CUTOFF ? -1 : nearestIndex(palette, data[o], data[o + 1], data[o + 2]);
   }
 
+  // Re-unite ONE flat colour that k-means split in two. Lossy compression (a
+  // logo saved as JPEG) jitters a flat area's pixels, and with a slot to spare
+  // k-means splits that one colour into two near-identical clusters whose
+  // pixels interleave like salt and pepper — tracing then shreds the shape into
+  // two ragged objects, and the stray cluster also blocks the blend-band
+  // dissolve below (a band bordered by three labels no longer reads as a band).
+  mergeInterleavedTwins(labels, width, height, data, palette);
+
   // Denoise the label map before tracing. Photographic input quantizes to a haze
   // of single-pixel speckle and pinholes along edges; each isolated fleck becomes
   // its own region that the engine must trim to reach (a pro consolidates shapes,
@@ -849,6 +859,99 @@ export function quantizeImage(
     out[o + 3] = 255;
   }
   return { width, height, data: out, palette };
+}
+
+/** Two clusters closer than this (CIELAB ΔE76) are candidate twins: below ~10
+ *  two flat thread colours are barely tellable apart on fabric. */
+const TWIN_MAX_DELTA_E = 10;
+/** …and they must INTERLEAVE: the 4-neighbour contacts between them, as a
+ *  fraction of the smaller cluster's pixels. A noise split measures ~0.3+
+ *  (every other pixel flips); two genuine flat areas that merely share a
+ *  border measure a few percent, and areas kept apart by an outline (cream
+ *  cheeks on cream paper) measure zero — so close-but-real colours survive. */
+const TWIN_MIN_INTERLEAVE = 0.15;
+
+/**
+ * Merge palette clusters that are one flat colour split by compression noise
+ * (see quantizeImage), in place: relabels the twin's pixels and replaces the
+ * surviving entry with the pixel-weighted mean colour. The emptied palette
+ * slot is left in place (no pixels reference it) so indices stay stable.
+ */
+function mergeInterleavedTwins(
+  labels: Int16Array,
+  width: number,
+  height: number,
+  data: Uint8ClampedArray,
+  palette: RGB[],
+): void {
+  const n = palette.length;
+  if (n < 2) return;
+  const lab = palette.map((c) => rgbToLab(c));
+  const close: boolean[][] = palette.map((_, a) =>
+    palette.map((__, b) => a !== b && Math.hypot(lab[a][0] - lab[b][0], lab[a][1] - lab[b][1], lab[a][2] - lab[b][2]) < TWIN_MAX_DELTA_E),
+  );
+  if (!close.some((row) => row.some(Boolean))) return;
+  const area = new Float64Array(n);
+  const contact = new Float64Array(n * n);
+  for (let y = 0; y < height; y++)
+    for (let x = 0; x < width; x++) {
+      const i = y * width + x;
+      const a = labels[i];
+      if (a < 0) continue;
+      area[a]++;
+      if (x + 1 < width) {
+        const b = labels[i + 1];
+        if (b >= 0 && b !== a && close[a][b]) {
+          contact[a * n + b]++;
+          contact[b * n + a]++;
+        }
+      }
+      if (y + 1 < height) {
+        const b = labels[i + width];
+        if (b >= 0 && b !== a && close[a][b]) {
+          contact[a * n + b]++;
+          contact[b * n + a]++;
+        }
+      }
+    }
+  // Union-find over qualifying pairs (a colour split three ways collapses too).
+  const parent = palette.map((_, i) => i);
+  const find = (i: number): number => (parent[i] === i ? i : (parent[i] = find(parent[i])));
+  let merged = false;
+  for (let a = 0; a < n; a++)
+    for (let b = a + 1; b < n; b++) {
+      if (!close[a][b]) continue;
+      const smaller = Math.min(area[a], area[b]);
+      if (smaller === 0 || contact[a * n + b] / smaller < TWIN_MIN_INTERLEAVE) continue;
+      parent[find(b)] = find(a);
+      merged = true;
+    }
+  if (!merged) return;
+  const sum = palette.map(() => [0, 0, 0, 0]);
+  for (let i = 0; i < labels.length; i++) {
+    if (labels[i] < 0) continue;
+    const r = find(labels[i]);
+    labels[i] = r;
+    const o = i * 4;
+    const acc = sum[r];
+    acc[0] += data[o];
+    acc[1] += data[o + 1];
+    acc[2] += data[o + 2];
+    acc[3]++;
+  }
+  // Compact: drop the absorbed entries so every palette slot is a real colour
+  // (later passes and the tracer's fixed palette iterate the whole list).
+  const remap = new Int16Array(n).fill(-1);
+  const next: RGB[] = [];
+  for (let c = 0; c < n; c++) {
+    if (find(c) !== c) continue;
+    const acc = sum[c];
+    remap[c] = next.length;
+    next.push(acc[3] > 0 ? [Math.round(acc[0] / acc[3]), Math.round(acc[1] / acc[3]), Math.round(acc[2] / acc[3])] : palette[c]);
+  }
+  for (let i = 0; i < labels.length; i++) if (labels[i] >= 0) labels[i] = remap[labels[i]];
+  palette.length = 0;
+  palette.push(...next);
 }
 
 /**

@@ -1,0 +1,173 @@
+import { describe, it, expect } from "vitest";
+import { quantizeImage, type RasterImage } from "./quantize";
+import { recognizeShape } from "./recognize";
+import { otsuThreshold, prepareLineForOcr, cleanOcrText } from "./ocrPrep";
+import { applyManualText, detectTextClusters, type ManualTextResult } from "./manualText";
+import { imageDataToObjects } from "./index";
+import type { EmbObject, Path } from "../../types/project";
+
+/**
+ * Regression locks for the image-wizard quality pass: each test pins one
+ * defect found by driving real flat artwork (a badge, a cartoon, line art, and
+ * the same badge saved as a lossy JPEG) through the wizard.
+ */
+
+function raster(w: number, h: number, paint: (x: number, y: number) => [number, number, number]): RasterImage {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const o = (y * w + x) * 4;
+      const [r, g, b] = paint(x, y);
+      data[o] = r;
+      data[o + 1] = g;
+      data[o + 2] = b;
+      data[o + 3] = 255;
+    }
+  return { width: w, height: h, data };
+}
+
+/** Deterministic ±n jitter (no Math.random). */
+const jitter = (x: number, y: number, n: number) => {
+  const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+  return Math.round((v - Math.floor(v) - 0.5) * 2 * n);
+};
+
+describe("JPEG twins: one flat colour split by compression noise is re-united", () => {
+  it("a noisy flat yellow disc on navy quantizes to ONE yellow, not two interleaved shades", () => {
+    // Yellow disc whose pixels jitter ±10 in blue (what JPEG does to a flat
+    // area); given a spare slot, k-means would split it into two twins.
+    const img = raster(160, 160, (x, y) =>
+      (x - 80) ** 2 + (y - 80) ** 2 < 55 ** 2 ? [242, 195, 48 + jitter(x, y, 10)] : [30, 42, 86],
+    );
+    const q = quantizeImage(img, 4);
+    const yellows = q.palette.filter(([r, g, b]) => r > 200 && g > 160 && b < 110);
+    expect(yellows.length).toBe(1);
+  });
+
+  it("close-but-separate colours that never interleave survive (cream cheek behind an outline on cream paper)", () => {
+    // Cream paper, a dark outline ring, and a slightly different cream face
+    // INSIDE it (ΔE≈5.6 — closer than a JPEG twin) — they never touch.
+    const img = raster(160, 160, (x, y) => {
+      const d = Math.hypot(x - 80, y - 80);
+      if (d < 40) return [251, 243, 230];
+      if (d < 48) return [42, 26, 16];
+      return [255, 253, 248];
+    });
+    const q = quantizeImage(img, 3);
+    expect(q.palette.length).toBe(3);
+  });
+});
+
+describe("shape snapping centres on the SHAPE, not its vertex density", () => {
+  it("an unevenly sampled circle snaps concentric with the true circle", () => {
+    // Dense vertices on one side (a noisy, anti-aliased stretch), sparse on
+    // the other — the vertex mean drifts toward the dense side.
+    const ring: Path = [];
+    for (let i = 0; i < 400; i++) {
+      const t = (i / 400) * Math.PI; // dense half
+      ring.push({ x: 50 + 30 * Math.cos(t), y: 50 + 30 * Math.sin(t) });
+    }
+    for (let i = 0; i < 20; i++) {
+      const t = Math.PI + (i / 20) * Math.PI; // sparse half
+      ring.push({ x: 50 + 30 * Math.cos(t), y: 50 + 30 * Math.sin(t) });
+    }
+    const rec = recognizeShape(ring, 1.0);
+    expect(rec?.kind).toBe("circle");
+    const xs = rec!.ring.map((p) => p.x);
+    const ys = rec!.ring.map((p) => p.y);
+    expect((Math.min(...xs) + Math.max(...xs)) / 2).toBeCloseTo(50, 0);
+    expect((Math.min(...ys) + Math.max(...ys)) / 2).toBeCloseTo(50, 0);
+  });
+});
+
+describe("paper inside the lines of a pure line drawing", () => {
+  const traceOpts = (w: number) => ({ mmPerPx: 80 / w, offsetX: 10, offsetY: 10, removeBackground: true });
+
+  it("a black outline drawing on white flags its enclosed white as page (skipped by default)", () => {
+    const img = raster(200, 200, (x, y) => {
+      const d = Math.hypot(x - 100, y - 100);
+      return d > 70 && d < 76 ? [15, 15, 15] : [255, 255, 255];
+    }) as unknown as ImageData;
+    const res = imageDataToObjects(img, 2, traceOpts(200));
+    const white = res.objects.filter((o) => res.colors.find((c) => c.id === o.colorId)!.rgb[0] > 200);
+    expect(white.length).toBeGreaterThan(0);
+    expect(white.every((o) => o.suspectedBackground)).toBe(true);
+    // The linework itself is never flagged.
+    expect(res.objects.filter((o) => o.params.lineArt).every((o) => !o.suspectedBackground)).toBe(true);
+  });
+
+  it("white lettering on a SOLID black badge is artwork — never flagged", () => {
+    const img = raster(200, 200, (x, y) => {
+      const d = Math.hypot(x - 100, y - 100);
+      if (d < 80 && x > 85 && x < 115 && y > 70 && y < 130) return [255, 255, 255];
+      return d < 80 ? [15, 15, 15] : [255, 255, 255];
+    }) as unknown as ImageData;
+    const res = imageDataToObjects(img, 2, traceOpts(200));
+    expect(res.objects.some((o) => o.suspectedBackground && !o.name.includes("ring"))).toBe(false);
+  });
+});
+
+describe("OCR line preparation", () => {
+  it("Otsu splits a bimodal histogram between its modes", () => {
+    const lum = new Uint8Array([...Array(50).fill(20), ...Array(50).fill(230)]);
+    const t = otsuThreshold(lum);
+    expect(t).toBeGreaterThanOrEqual(20);
+    expect(t).toBeLessThan(230);
+  });
+
+  it("light-on-dark text is inverted to dark glyphs on white, with a white margin", () => {
+    const img = raster(60, 20, (x, y) => (y > 6 && y < 14 && x > 10 && x < 50 && x % 4 < 2 ? [250, 250, 250] : [20, 30, 80]));
+    const p = prepareLineForOcr(img);
+    expect(p.inverted).toBe(true);
+    expect(p.image.data[0]).toBe(255); // margin is white
+    expect(p.inkFraction).toBeGreaterThan(0.05);
+    expect(p.inkFraction).toBeLessThan(0.4);
+  });
+
+  it("cleans recognizer output: trims stray edge punctuation, rejects symbol-only junk", () => {
+    expect(cleanOcrText("  |EST 2026_ ")).toBe("EST 2026");
+    expect(cleanOcrText("~~ -- ")).toBe("");
+    expect(cleanOcrText("BUTTER!")).toBe("BUTTER!");
+  });
+});
+
+describe("re-set text replaces ONLY the glyphs, and closes the holes they leave", () => {
+  const rect = (x: number, y: number, w: number, h: number): Path => [
+    { x, y },
+    { x: x + w, y },
+    { x: x + w, y: y + h },
+    { x, y: y + h },
+  ];
+  const glyphs = Array.from({ length: 5 }, (_, i) => rect(20 + i * 4.5, 40, 3, 4));
+  const wrapper = rect(20, 60, 25, 12); // same colour, NOT text
+  const white: EmbObject = { id: "w", name: "White fill", type: "fill", colorId: "white", paths: [...glyphs, wrapper], params: {}, visible: true };
+  // Navy ground with letter-shaped holes where the white glyphs sit.
+  const navy: EmbObject = {
+    id: "n",
+    name: "Navy fill",
+    type: "fill",
+    colorId: "navy",
+    paths: [rect(5, 5, 90, 90), ...glyphs.map((g) => [...g].reverse())],
+    params: {},
+    visible: true,
+  };
+  const clusters = detectTextClusters([navy, white]).filter((c) => c.colorId === "white");
+
+  it("finds the word and keeps the same-colour wrapper when the word is replaced", () => {
+    expect(clusters.length).toBe(1);
+    const lettering: EmbObject = { id: "t", name: "HELLO", type: "fill", colorId: "white", paths: [rect(21, 40, 20, 4)], params: {}, visible: true };
+    const res: ManualTextResult = { textObjects: [lettering], removeIds: clusters[0].removeIds, placed: 1, replaced: clusters, closeHoles: true };
+    const out = applyManualText([navy, white], res);
+    const w = out.find((o) => o.id === "w");
+    expect(w?.paths).toEqual([wrapper]); // glyphs gone, wrapper kept
+    const n = out.find((o) => o.id === "n");
+    expect(n?.paths.length).toBe(1); // letter holes closed: solid ground under the new type
+    expect(out.find((o) => o.id === "t")).toBeTruthy();
+  });
+
+  it("guided (same-shape) replacement swaps glyphs but leaves the ground's holes alone", () => {
+    const res: ManualTextResult = { textObjects: [], removeIds: clusters[0].removeIds, placed: 1, replaced: clusters, closeHoles: false };
+    const out = applyManualText([navy, white], res);
+    expect(out.find((o) => o.id === "n")?.paths.length).toBe(navy.paths.length);
+  });
+});

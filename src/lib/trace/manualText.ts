@@ -15,7 +15,7 @@
 import type { Font } from "opentype.js";
 import type { EmbObject, Path, Point } from "../../types/project";
 import { layoutText } from "../text/layout";
-import { applyMatrix, pathsBounds } from "../geometry";
+import { applyMatrix, pathsBounds, pointInRing } from "../geometry";
 import { polygonArea } from "./classify";
 import { splitFillRegions } from "../engine/fill";
 import { guidedLetterObjects, type GuidedLetter } from "./guidedText";
@@ -53,6 +53,13 @@ export interface ManualTextResult {
   removeIds: string[];
   /** Number of clusters the user named and were placed. */
   placed: number;
+  /** The clusters actually replaced — lets applyManualText remove only the
+   *  glyph regions inside them (not whole objects) and close the letter-shaped
+   *  holes they leave in the fills beneath. */
+  replaced?: DetectedTextCluster[];
+  /** true when the new lettering's shapes differ from the traced glyphs (a
+   *  font re-set), so the holes under the old glyphs must be closed. */
+  closeHoles?: boolean;
 }
 
 /** One glyph-scale piece: a connected region of a traced fill, tagged with the
@@ -113,7 +120,7 @@ function glyphCandidates(objects: EmbObject[]): GlyphPiece[] {
   const out: GlyphPiece[] = [];
   for (const o of objects) {
     if (o.type !== "fill") continue;
-    for (const region of splitFillRegions(o.paths)) {
+    for (const region of splitFillRegions(o.paths).flatMap(separateGlyphs)) {
       const b = pathsBounds(region);
       if (!b) continue;
       const w = b.maxX - b.minX;
@@ -126,6 +133,33 @@ function glyphCandidates(objects: EmbObject[]): GlyphPiece[] {
     }
   }
   return out;
+}
+
+/**
+ * One candidate per SOLID outline. splitFillRegions joins outers whose bounding
+ * boxes merely overlap (right for fills: touching blobs sew as one), but kerned
+ * or compression-blurred letters overlap that way without touching — a JPEG
+ * badge's "E","S","T" arrived as one 12mm blob, failed the glyph-size test,
+ * and the word lost its first letters. Outlines that genuinely cross were
+ * already welded into one solid by splitFillRegions, so splitting per solid
+ * only separates letters that are really separate. Counters go with the solid
+ * that contains them.
+ */
+function separateGlyphs(region: Path[]): Path[][] {
+  const signed = (r: Path) => {
+    let a = 0;
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) a += (r[j].x - r[i].x) * (r[j].y + r[i].y);
+    return a / 2;
+  };
+  const solids = region.filter((r) => signed(r) > 0);
+  if (solids.length <= 1) return [region];
+  const holes = region.filter((r) => signed(r) <= 0);
+  const glyphs = solids.map((r) => [r]);
+  for (const h of holes) {
+    const k = solids.findIndex((r) => pointInRing(h[0], r));
+    (glyphs[k] ?? glyphs[0]).push(h);
+  }
+  return glyphs;
 }
 
 /** Group glyph candidates into runs by spatial proximity (single-link). */
@@ -294,6 +328,7 @@ export function placeManualText(opts: ManualTextOptions): ManualTextResult {
   const { assignments, clusters, font, fontId } = opts;
   const textObjects: EmbObject[] = [];
   const removeIds: string[] = [];
+  const replaced: DetectedTextCluster[] = [];
   let placed = 0;
   for (const cl of clusters) {
     const text = (assignments[cl.id] ?? "").trim();
@@ -313,25 +348,96 @@ export function placeManualText(opts: ManualTextOptions): ManualTextResult {
     const rb = pathsBounds(rotated)!;
     const dx = cl.cx - (rb.minX + rb.maxX) / 2;
     const dy = cl.cy - (rb.minY + rb.maxY) / 2;
+    // A real TEXT object, not bare shapes: the engine's lettering handling
+    // (overlap weld, regularized columns, one running-vs-satin decision per
+    // word) keys on `text`, and the user can double-click to re-edit the words
+    // later. An angled run stores its baseline as a straight path so a re-edit
+    // keeps the angle (re-layout re-centres on the old centre).
+    const angled = Math.abs(cl.angleDeg) > 2;
+    const half = (cl.lengthMm / 2) * 1.2;
     textObjects.push({
       ...object,
       paths: rotated.map((r) => r.map((p) => ({ x: p.x + dx, y: p.y + dy }))),
       satinCenterlines: object.satinCenterlines
         ? applyMatrix(object.satinCenterlines, [ca, sa, -sa, ca, dx, dy])
         : undefined,
+      text: {
+        content: text,
+        fontId: fontId ?? "oswald",
+        heightMm: cl.heightMm,
+        letterSpacingMm: 0,
+        pathMm: angled
+          ? [
+              { x: cl.cx - half * ca, y: cl.cy - half * sa },
+              { x: cl.cx + half * ca, y: cl.cy + half * sa },
+            ]
+          : undefined,
+      },
     });
     removeIds.push(...cl.removeIds);
+    replaced.push(cl);
     placed++;
   }
-  return { textObjects, removeIds, placed };
+  return { textObjects, removeIds, placed, replaced, closeHoles: true };
+}
+
+/** Margin around a cluster's box, as a fraction of its cap height, within which
+ *  a ring counts as part of the replaced text (ascenders, punctuation, the
+ *  trace's own wobble). */
+const REPLACE_MARGIN = 0.35;
+
+/** True when every point of `ring` lies inside cluster `cl`'s oriented box,
+ *  grown by REPLACE_MARGIN × its height. */
+function ringInCluster(ring: Path, cl: DetectedTextCluster): boolean {
+  const rad = (cl.angleDeg * Math.PI) / 180;
+  const ux = Math.cos(rad), uy = Math.sin(rad);
+  const m = REPLACE_MARGIN * cl.heightMm;
+  const hl = cl.lengthMm / 2 + m;
+  const hc = cl.heightMm / 2 + m;
+  return ring.every((p) => {
+    const dx = p.x - cl.cx, dy = p.y - cl.cy;
+    return Math.abs(dx * ux + dy * uy) <= hl && Math.abs(-dx * uy + dy * ux) <= hc;
+  });
 }
 
 /** Apply the result to a traced object list: drop rough glyphs, append clean
- *  lettering last (sewn on top). */
+ *  lettering last (sewn on top).
+ *
+ *  Region-precise when the result names the replaced clusters: an object that
+ *  owns glyphs loses only the rings INSIDE a replaced cluster (a white wrapper
+ *  traced in the same object as white lettering keeps its wrapper), and when
+ *  the lettering was re-set in a font, every other fill loses the rings nested
+ *  inside the cluster (the letter-shaped holes and the islands in their
+ *  counters) so the ground under the new type is solid instead of showing
+ *  fabric wherever the new letterforms don't exactly cover the old ones. */
 export function applyManualText(objects: EmbObject[], res: ManualTextResult): EmbObject[] {
   if (res.placed === 0) return objects;
   const drop = new Set(res.removeIds);
-  return [...objects.filter((o) => !drop.has(o.id)), ...res.textObjects];
+  const clusters = res.replaced;
+  if (!clusters || clusters.length === 0) {
+    return [...objects.filter((o) => !drop.has(o.id)), ...res.textObjects];
+  }
+  const inAny = (r: Path) => clusters.some((cl) => ringInCluster(r, cl));
+  const kept: EmbObject[] = [];
+  for (const o of objects) {
+    if (drop.has(o.id)) {
+      const rest = o.paths.filter((r) => !inAny(r));
+      if (rest.length > 0 && rest.length < o.paths.length) kept.push({ ...o, paths: rest, nodes: undefined });
+      else if (rest.length === o.paths.length) kept.push(o);
+      continue;
+    }
+    if (res.closeHoles && o.type === "fill" && o.paths.length > 1) {
+      // Depth ≥ 1 = nested in another ring of the same object (a hole, or an
+      // island inside a hole) — the cut-outs the old glyphs made.
+      const nested = (i: number) =>
+        o.paths.some((other, j) => j !== i && other.length >= 3 && o.paths[i].length > 0 && pointInRing(o.paths[i][0], other));
+      const rest = o.paths.filter((r, i) => !(nested(i) && inAny(r)));
+      kept.push(rest.length < o.paths.length ? { ...o, paths: rest, nodes: undefined } : o);
+      continue;
+    }
+    kept.push(o);
+  }
+  return [...kept, ...res.textObjects];
 }
 
 /**
@@ -349,6 +455,7 @@ export function placeGuidedText(opts: ManualTextOptions): ManualTextResult {
   const byId = new Map(objects.map((o) => [o.id, o]));
   const textObjects: EmbObject[] = [];
   const removeIds: string[] = [];
+  const replaced: DetectedTextCluster[] = [];
   let placed = 0;
   for (const cl of clusters) {
     const text = (assignments[cl.id] ?? "").replace(/\s+/g, "");
@@ -394,9 +501,12 @@ export function placeGuidedText(opts: ManualTextOptions): ManualTextResult {
     if (objs.length === 0) continue;
     textObjects.push(...objs);
     removeIds.push(...cl.removeIds);
+    replaced.push(cl);
     placed++;
   }
-  return { textObjects, removeIds, placed };
+  // Guided lettering follows the traced shapes exactly, so the holes under
+  // them still match — only the glyph regions themselves are swapped.
+  return { textObjects, removeIds, placed, replaced, closeHoles: false };
 }
 
 export { frameOf as _frameOf, glyphCandidates as _glyphCandidates, clusterGlyphs as _clusterGlyphs };
