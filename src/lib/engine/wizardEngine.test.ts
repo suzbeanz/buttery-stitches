@@ -106,3 +106,47 @@ describe("lettering: one running-vs-satin decision per word", () => {
       }
   });
 });
+
+describe("lettering junctions: a stroke runs STRAIGHT through the strokes that join it", () => {
+  let font: Font;
+  beforeAll(() => {
+    const buf = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "text", "fonts", "Oswald-Medium.ttf"));
+    font = parseFont(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
+  });
+
+  for (const ch of ["E", "F", "H"]) {
+    for (const h of [6, 10]) {
+      it(`${ch} at ${h}mm: the stem's centerline doesn't jog into the bars, and its throws stay level`, async () => {
+        const { columnsFromCenterlines } = await import("./medial");
+        const { object } = layoutText({ text: ch, font, fontId: "oswald", heightMm: h, colorId: "c", name: ch });
+        const cols = columnsFromCenterlines(object.paths, object.satinCenterlines ?? [], { density: 0.4, regularize: true });
+        // The stem: the longest, near-vertical column.
+        const stem = cols
+          .filter((c) => {
+            const a = c.centerline[0], b = c.centerline[c.centerline.length - 1];
+            return Math.abs(b.y - a.y) > 3 * Math.abs(b.x - a.x);
+          })
+          .sort((a, b) => b.centerline.length - a.centerline.length)[0];
+        expect(stem).toBeTruthy();
+        const xs = stem.centerline.map((p) => p.x);
+        // Before the fix the centerline jogged ~0.9mm (at 10mm) into each bar.
+        expect(Math.max(...xs) - Math.min(...xs)).toBeLessThan(0.15);
+        // Throws across a vertical stem are near-horizontal (no diagonal fan).
+        const ys = stem.centerline.map((p) => p.y);
+        const [y0, y1] = [Math.min(...ys), Math.max(...ys)];
+        let steep = 0, total = 0;
+        for (let i = 1; i < stem.throws.length; i++) {
+          const a = stem.throws[i - 1], b = stem.throws[i];
+          const mid = (a.y + b.y) / 2;
+          if (mid < y0 + 0.1 * (y1 - y0) || mid > y1 - 0.1 * (y1 - y0)) continue; // ignore terminal caps
+          const len = Math.hypot(b.x - a.x, b.y - a.y);
+          if (len < 0.3) continue;
+          total++;
+          if (Math.abs(b.y - a.y) / len > Math.sin((25 * Math.PI) / 180)) steep++;
+        }
+        expect(total).toBeGreaterThan(5);
+        expect(steep / total).toBeLessThan(0.1);
+      });
+    }
+  }
+});

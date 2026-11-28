@@ -30,6 +30,9 @@ const REGULARIZE_SNAP_DEV_MAX_MM = 1.2;
  *  the floor before the terminal trim) still narrows. */
 const REGULARIZE_WIDTH_LO = 0.78;
 const REGULARIZE_WIDTH_HI = 1.1;
+/** A seed row spanning more than this × the stroke's median edge-to-edge width
+ *  is a JUNCTION (the ray ran down a joining stroke) — see snapToMedial. */
+const JUNCTION_SPAN_MUL = 1.35;
 /** Arc-length half-window (mm) of the extra centerline low-pass applied to
  *  regularized strokes — wide enough to kill the trace's undulation, narrow
  *  enough to keep a real bend (a wheel arch, a bumper corner). */
@@ -1114,7 +1117,7 @@ export function columnsFromCenterlines(
   // past a cap). The geometry pins the approximate coordinates to the letterform.
   const centers: Path[] = [];
   for (const cl of centerlines) {
-    const seedDense = resampleByDistance(cl, Math.max(0.25, cellMm));
+    const seedDense = bridgeOffInkGaps(resampleByDistance(cl, Math.max(0.25, cellMm)), oriented, grid, dt);
     for (const seg of snapToMedial(seedDense, oriented)) {
       const center = smoothPath(seg, { maxSegmentMm: 0.8 });
       if (center.length >= 2) centers.push(center);
@@ -1142,6 +1145,104 @@ export function columnsFromCenterlines(
 }
 
 /**
+ * Re-route the OFF-INK stretches inside an authored seed through the ink.
+ * Authored strokes are eyeballed in normalized glyph space, and some cut a
+ * corner across a counter — a U's bowl authored as a V, a b/d/p/q bowl as a
+ * chord, an A's crossbar a hair above the real bar. snapToMedial then split
+ * the stroke at every off-ink stretch, leaving short stubs whose throws
+ * scribbled (measured: 13–52% of those seeds lay off the ink, in 2–7 pieces).
+ * Each interior gap (ink → off → ink) is replaced by the cheapest path through
+ * the ink between its two on-ink ends, where cost favours the stroke's centre
+ * ridge (high distance-transform) — so a bowl's seed follows the bowl and a
+ * crossbar's follows the bar. Leading/trailing off-ink runs (a seed overshooting
+ * a cap) are left alone: dropping them is right. A gap whose detour is absurd
+ * (> 3× the chord + 3mm) is left as-is too.
+ */
+function bridgeOffInkGaps(seed: Point[], oriented: Path[], grid: Grid, dt: Float32Array): Point[] {
+  if (seed.length < 3) return seed;
+  const inInk = seed.map((p) => inside(p.x, p.y, oriented));
+  if (inInk.every(Boolean)) return seed;
+  const { w, h, cellMm, ox, oy, cells } = grid;
+  const cellOf = (p: Point): number => {
+    const gx = Math.round((p.x - ox) / cellMm);
+    const gy = Math.round((p.y - oy) / cellMm);
+    if (gx < 0 || gy < 0 || gx >= w || gy >= h) return -1;
+    const i = gy * w + gx;
+    if (cells[i]) return i;
+    // The point is on the ink but its cell centre isn't — take an inside neighbour.
+    for (const [dx, dy] of [[1, 0], [-1, 0], [0, 1], [0, -1], [1, 1], [-1, -1], [1, -1], [-1, 1]]) {
+      const x = gx + dx, y = gy + dy;
+      if (x >= 0 && y >= 0 && x < w && y < h && cells[y * w + x]) return y * w + x;
+    }
+    return -1;
+  };
+  const ridgePath = (from: number, to: number, maxLenMm: number): Point[] | null => {
+    const cost = new Float32Array(w * h).fill(Infinity);
+    const len = new Float32Array(w * h).fill(Infinity);
+    const came = new Int32Array(w * h).fill(-1);
+    const open: number[] = [from];
+    cost[from] = 0;
+    len[from] = 0;
+    while (open.length) {
+      // Small grids (a glyph): a linear-scan priority queue is plenty.
+      let bi = 0;
+      for (let k = 1; k < open.length; k++) if (cost[open[k]] < cost[open[bi]]) bi = k;
+      const cur = open[bi];
+      open[bi] = open[open.length - 1];
+      open.pop();
+      if (cur === to) break;
+      const cx = cur % w, cy = (cur / w) | 0;
+      for (let dy = -1; dy <= 1; dy++)
+        for (let dx = -1; dx <= 1; dx++) {
+          if (!dx && !dy) continue;
+          const x = cx + dx, y = cy + dy;
+          if (x < 0 || y < 0 || x >= w || y >= h) continue;
+          const ni = y * w + x;
+          if (!cells[ni]) continue;
+          const step = (dx && dy ? Math.SQRT2 : 1) * cellMm;
+          const nl = len[cur] + step;
+          if (nl > maxLenMm) continue;
+          // Ridge preference: a cell deep inside the stroke is cheap, an edge cell dear.
+          const nc = cost[cur] + step * (1 + 3 / (1 + dt[ni] / 3));
+          if (nc < cost[ni]) {
+            if (cost[ni] === Infinity) open.push(ni);
+            cost[ni] = nc;
+            len[ni] = nl;
+            came[ni] = cur;
+          }
+        }
+    }
+    if (came[to] < 0 && to !== from) return null;
+    const out: Point[] = [];
+    for (let i = to; i !== -1; i = came[i]) out.push({ x: ox + (i % w) * cellMm, y: oy + ((i / w) | 0) * cellMm });
+    return out.reverse();
+  };
+  const result: Point[] = [];
+  let i = 0;
+  while (i < seed.length) {
+    if (inInk[i] || result.length === 0) {
+      result.push(seed[i]);
+      i++;
+      continue;
+    }
+    // An off-ink stretch after some ink: find where the ink resumes.
+    let j = i;
+    while (j < seed.length && !inInk[j]) j++;
+    if (j >= seed.length) break; // trailing overshoot — leave it to snapToMedial (dropped)
+    const a = seed[i - 1];
+    const b = seed[j];
+    const ca = cellOf(a);
+    const cb = cellOf(b);
+    const chord = Math.hypot(b.x - a.x, b.y - a.y);
+    const path = ca >= 0 && cb >= 0 ? ridgePath(ca, cb, 3 * chord + 3) : null;
+    if (path && path.length >= 2) result.push(...path.slice(1, -1));
+    else for (let k = i; k < j; k++) result.push(seed[k]); // no sensible route: keep the gap
+    i = j;
+  }
+  return result;
+}
+
+/**
  * Snap a seed centerline onto the stroke's true medial. At each point we cast a
  * ray perpendicular to the local tangent to both glyph edges; if both are found
  * within a stroke's width the point is moved to their midpoint (so it sits dead
@@ -1152,18 +1253,10 @@ export function columnsFromCenterlines(
  */
 function snapToMedial(seed: Point[], oriented: Path[]): Point[][] {
   const MAX_HALF = 6; // mm — never reach across to a far stroke at a junction
-  const segs: Point[][] = [];
-  let cur: Point[] = [];
-  const flush = () => {
-    if (cur.length >= 2) segs.push(cur);
-    cur = [];
-  };
-  for (let i = 0; i < seed.length; i++) {
-    const p = seed[i];
-    if (!inside(p.x, p.y, oriented)) {
-      flush(); // seed strayed off the ink → end this run, start a fresh one
-      continue;
-    }
+  // Pass 1 — per seed point: is it on the ink, and where are the two edges
+  // across the local normal?
+  type Probe = { p: Point; inInk: boolean; nx: number; ny: number; span: number; off: number; hit: boolean };
+  const probes: Probe[] = seed.map((p, i) => {
     const a = seed[Math.max(0, i - 1)];
     const b = seed[Math.min(seed.length - 1, i + 1)];
     let tx = b.x - a.x;
@@ -1173,12 +1266,48 @@ function snapToMedial(seed: Point[], oriented: Path[]): Point[][] {
     ty /= tl;
     const nx = -ty;
     const ny = tx;
+    if (!inside(p.x, p.y, oriented)) return { p, inInk: false, nx, ny, span: 0, off: 0, hit: false };
     const hitP = rayHit(p, { x: nx, y: ny }, oriented, MAX_HALF);
     const hitM = rayHit(p, { x: -nx, y: -ny }, oriented, MAX_HALF);
-    const q =
-      hitP < MAX_HALF && hitM < MAX_HALF
-        ? { x: p.x + nx * ((hitP - hitM) / 2), y: p.y + ny * ((hitP - hitM) / 2) } // recentre
-        : { ...p };
+    const hit = hitP < MAX_HALF && hitM < MAX_HALF;
+    return { p, inInk: true, nx, ny, span: hitP + hitM, off: (hitP - hitM) / 2, hit };
+  });
+  // JUNCTION ROWS: where another stroke joins (an E's bar meeting its stem),
+  // the ray on that side runs down the joining stroke, so the "midpoint" lies
+  // inside the branch — recentring there jogged the stem's centerline into
+  // every bar and its throws fanned diagonally. A row spanning well beyond the
+  // stroke's own typical width is a junction: it takes the offset interpolated
+  // from the clean rows either side, so the stroke runs straight through.
+  const spans = probes.filter((q) => q.hit).map((q) => q.span).sort((x, y) => x - y);
+  const medSpan = spans.length ? spans[spans.length >> 1] : 0;
+  const clean = probes.map((q) => q.hit && (medSpan <= 0 || q.span <= medSpan * JUNCTION_SPAN_MUL));
+  const offAt = (i: number): number | null => {
+    if (clean[i]) return probes[i].off;
+    let l = i - 1;
+    while (l >= 0 && !clean[l]) l--;
+    let r = i + 1;
+    while (r < probes.length && !clean[r]) r++;
+    if (l >= 0 && r < probes.length) return probes[l].off + ((probes[r].off - probes[l].off) * (i - l)) / (r - l);
+    if (l >= 0) return probes[l].off;
+    if (r < probes.length) return probes[r].off;
+    return probes[i].hit ? probes[i].off : null; // no clean row at all: legacy recentre
+  };
+  // Pass 2 — move each on-ink point by its (possibly interpolated) offset;
+  // off-ink points split the seed into separate runs, as before.
+  const segs: Point[][] = [];
+  let cur: Point[] = [];
+  const flush = () => {
+    if (cur.length >= 2) segs.push(cur);
+    cur = [];
+  };
+  for (let i = 0; i < probes.length; i++) {
+    const { p, inInk, nx, ny } = probes[i];
+    if (!inInk) {
+      flush(); // seed strayed off the ink → end this run, start a fresh one
+      continue;
+    }
+    const off = offAt(i);
+    const q = off === null ? { ...p } : { x: p.x + nx * off, y: p.y + ny * off };
     const last = cur[cur.length - 1];
     if (!last || Math.hypot(q.x - last.x, q.y - last.y) > 1e-3) cur.push(q);
   }

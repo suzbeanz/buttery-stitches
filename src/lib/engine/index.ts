@@ -2207,6 +2207,12 @@ export function generateDesign(
    *  real bare gap under a stitch can hide inside that slack, so a phantom
    *  route across small-text kerning still fails. */
   const COVER_EDGE_SLACK_MM = 0.45;
+  /** Sample pitch of the on-ink test. It must be well under the narrowest bare
+   *  gap that matters: a 6–7mm letter's counter is ~1.2–1.6mm across, and at
+   *  0.6mm a diagonal leg could cross one with every sample landing inside the
+   *  edge slack — the router then sewed a travel X across a U's counter and
+   *  diagonals through an E. At 0.25mm a sample always lands mid-gap. */
+  const COVER_SAMPLE_MM = 0.25;
   const distSqToSeg = (p: Point, sa: Point, sb: Point): number => {
     const dx = sb.x - sa.x;
     const dy = sb.y - sa.y;
@@ -2287,7 +2293,7 @@ export function generateDesign(
     for (let k = 1; k < pts.length; k++) {
       const a = pts[k - 1];
       const b = pts[k];
-      const samples = Math.max(2, Math.ceil(distance(a, b) / 0.6));
+      const samples = Math.max(2, Math.ceil(distance(a, b) / COVER_SAMPLE_MM));
       for (let s = 0; s <= samples; s++) {
         const t = s / samples;
         if (!onInk({ x: a.x + (b.x - a.x) * t, y: a.y + (b.y - a.y) * t })) return false;
