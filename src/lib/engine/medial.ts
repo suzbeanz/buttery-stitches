@@ -30,9 +30,10 @@ const REGULARIZE_SNAP_DEV_MAX_MM = 1.2;
  *  the floor before the terminal trim) still narrows. */
 const REGULARIZE_WIDTH_LO = 0.78;
 const REGULARIZE_WIDTH_HI = 1.1;
-/** A seed row spanning more than this × the stroke's median edge-to-edge width
- *  is a JUNCTION (the ray ran down a joining stroke) — see snapToMedial. */
-const JUNCTION_SPAN_MUL = 1.35;
+/** A seed row spanning more than this × the stroke's own (lower-quartile)
+ *  edge-to-edge width is a JUNCTION (the ray ran down a joining stroke) — see
+ *  snapToMedial. Loose enough for a stroke's natural thick/thin modulation. */
+const JUNCTION_SPAN_MUL = 1.5;
 /** Arc-length half-window (mm) of the extra centerline low-pass applied to
  *  regularized strokes — wide enough to kill the trace's undulation, narrow
  *  enough to keep a real bend (a wheel arch, a bumper corner). */
@@ -1278,9 +1279,14 @@ function snapToMedial(seed: Point[], oriented: Path[]): Point[][] {
   // every bar and its throws fanned diagonally. A row spanning well beyond the
   // stroke's own typical width is a junction: it takes the offset interpolated
   // from the clean rows either side, so the stroke runs straight through.
+  // The stroke's OWN width is read from the narrow end of the spans (lower
+  // quartile), not the median: junction rows only ever WIDEN a span, and on a
+  // short bar most of the seed lies inside the stem it joins — a 4.6mm E's
+  // top bar had more junction rows than clean ones, the median WAS a junction
+  // span, every row read as clean, and the bar's centerline dove down the stem.
   const spans = probes.filter((q) => q.hit).map((q) => q.span).sort((x, y) => x - y);
-  const medSpan = spans.length ? spans[spans.length >> 1] : 0;
-  const clean = probes.map((q) => q.hit && (medSpan <= 0 || q.span <= medSpan * JUNCTION_SPAN_MUL));
+  const ownSpan = spans.length ? spans[Math.floor(spans.length * 0.25)] : 0;
+  const clean = probes.map((q) => q.hit && (ownSpan <= 0 || q.span <= ownSpan * JUNCTION_SPAN_MUL));
   const offAt = (i: number): number | null => {
     if (clean[i]) return probes[i].off;
     let l = i - 1;

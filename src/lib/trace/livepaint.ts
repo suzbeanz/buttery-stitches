@@ -465,6 +465,12 @@ export function detectLineArt(imageData: ImageData): LineArtDetection {
  * Returns the same DigitizeResult shape as imageDataToObjects; the ink object
  * is always LAST with its own last-minted ThreadColor.
  */
+/** A live-paint face this close (squared RGB) to the opaque page colour reads
+ *  as paper — see the paper-inside-the-lines rule in livePaintObjects. Tighter
+ *  than the border-face match (90²): only the page colour itself, with scan
+ *  noise, qualifies. */
+const PAPER_FACE_MAX_DIST2 = 40 * 40;
+
 export function livePaintObjects(
   imageData: ImageData,
   numberOfColors: number,
@@ -780,6 +786,7 @@ export function livePaintObjects(
     .filter((e) => e.px * pxArea >= minFaceMm2)
     .sort((a, b) => b.px - a.px);
 
+  const faceObjs: { obj: EmbObject; rgb: [number, number, number] }[] = [];
   for (const { m, mask } of colorEntries) {
     const rings = marchingSquares(mask, W, H)
       .map(cleanRing)
@@ -800,6 +807,26 @@ export function livePaintObjects(
     // ink's satin — 145 stitches of face blue measured inside the eye whites.
     obj.params = { ...obj.params, pullComp: 0 };
     objects.push(obj);
+    faceObjs.push({ obj, rgb });
+  }
+
+  // PAPER INSIDE THE LINES (same rule as the standard trace): when EVERY face
+  // is the page colour — a pure line drawing, a colouring page — the faces are
+  // the paper showing between the lines, not artwork. Flag them (skipped by
+  // default, one tap to keep for dark fabric) instead of sewing a solid white
+  // patch inside the drawing. Any genuinely coloured face (a fox's orange)
+  // means light faces are deliberate (eye whites, cream cheeks): nothing is
+  // flagged.
+  if (opaqueBg && backgroundRgb && faceObjs.length > 0) {
+    const isPaper = (rgb: [number, number, number]) =>
+      (rgb[0] - backgroundRgb[0]) ** 2 + (rgb[1] - backgroundRgb[1]) ** 2 + (rgb[2] - backgroundRgb[2]) ** 2 <=
+      PAPER_FACE_MAX_DIST2;
+    if (faceObjs.every((f) => isPaper(f.rgb))) {
+      for (const f of faceObjs) {
+        f.obj.suspectedBackground = true;
+        f.obj.name = f.obj.name.replace(/ fill( \d+)?$/, "") + " inside the lines (paper?)";
+      }
+    }
   }
 
   // ── Ink, strictly last: solid BLOBS as fills, then the stroke network ────

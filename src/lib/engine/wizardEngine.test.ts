@@ -150,3 +150,37 @@ describe("lettering junctions: a stroke runs STRAIGHT through the strokes that j
     }
   }
 });
+
+describe("small lettering: every bar of an E/F sews IN its bar, never across a counter", () => {
+  let font: Font;
+  beforeAll(() => {
+    const buf = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "text", "fonts", "Oswald-Medium.ttf"));
+    font = parseFont(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
+  });
+
+  // A short bar has more seed rows inside the stem than in the bar; reading
+  // the stroke width from the median then took a junction span as the bar's
+  // own width and the bar's column dove down the stem (a re-set "KITCHEN" at
+  // 4.6mm lost its E's top bar and sewed a satin through the upper counter).
+  it.each(["E", "F"])("%s from 4.5 to 6mm: no bar run is centred in a counter", (ch) => {
+    for (let h = 4.5; h <= 6.001; h += 0.1) {
+      const { object } = layoutText({ text: ch, font, fontId: "oswald", heightMm: h, colorId: "c", name: ch });
+      const obj: EmbObject = { ...object, text: { content: ch, fontId: "oswald", heightMm: h, letterSpacingMm: 0 } };
+      const ys = obj.paths.flat().map((p) => p.y);
+      const xs = obj.paths.flat().map((p) => p.x);
+      const [y0, y1, x0, x1] = [Math.min(...ys), Math.max(...ys), Math.min(...xs), Math.max(...xs)];
+      const H = y1 - y0;
+      const bars = generateObjectRuns(obj)
+        .filter((r) => !r.underlay && r.pts.length > 3)
+        // bar runs reach well right of the stem
+        .filter((r) => Math.max(...r.pts.map((p) => p.x)) > x0 + 0.6 * (x1 - x0));
+      expect(bars.length, `${ch}@${h.toFixed(1)} has bar runs`).toBeGreaterThan(0);
+      for (const r of bars) {
+        const c = r.pts.reduce((s, p) => s + p.y, 0) / r.pts.length;
+        const t = (c - y0) / H;
+        const inCounter = (t > 0.22 && t < 0.38) || (t > 0.62 && t < 0.78);
+        expect(inCounter, `${ch}@${h.toFixed(1)} bar run centred at ${t.toFixed(2)} of the height`).toBe(false);
+      }
+    }
+  });
+});

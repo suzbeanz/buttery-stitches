@@ -3,7 +3,7 @@ import { quantizeImage, type RasterImage } from "./quantize";
 import { recognizeShape } from "./recognize";
 import { otsuThreshold, prepareLineForOcr, cleanOcrText } from "./ocrPrep";
 import { applyManualText, detectTextClusters, type ManualTextResult } from "./manualText";
-import { imageDataToObjects } from "./index";
+import { imageDataToObjects, livePaintObjects } from "./index";
 import type { EmbObject, Path } from "../../types/project";
 
 /**
@@ -107,6 +107,33 @@ describe("paper inside the lines of a pure line drawing", () => {
   });
 });
 
+describe("paper inside the lines — Line art (live paint) mode", () => {
+  const opts = { mmPerPx: 80 / 200, offsetX: 10, offsetY: 10, removeBackground: true };
+  // Two outlined shapes on white paper: a dark ring and a dark square frame.
+  const drawing = (fillInside: [number, number, number] | null) =>
+    raster(200, 200, (x, y) => {
+      const d = Math.hypot(x - 70, y - 100);
+      if (d > 40 && d < 46) return [15, 15, 15];
+      const inSq = x > 120 && x < 180 && y > 70 && y < 130;
+      const edge = inSq && (x < 126 || x > 174 || y < 76 || y > 124);
+      if (edge) return [15, 15, 15];
+      if (fillInside && d <= 40) return fillInside;
+      return [255, 255, 255];
+    }) as unknown as ImageData;
+
+  it("a pure line drawing's enclosed paper is flagged, not sewn", () => {
+    const res = livePaintObjects(drawing(null), 3, opts);
+    const faces = res.objects.filter((o) => !o.params.lineArt && o.name !== "Ink solids");
+    expect(faces.length).toBeGreaterThan(0);
+    expect(faces.every((o) => o.suspectedBackground)).toBe(true);
+  });
+
+  it("once any face is coloured, light faces are deliberate art and stay", () => {
+    const res = livePaintObjects(drawing([234, 127, 35]), 3, opts);
+    expect(res.objects.some((o) => o.suspectedBackground)).toBe(false);
+  });
+});
+
 describe("OCR line preparation", () => {
   it("Otsu splits a bimodal histogram between its modes", () => {
     const lum = new Uint8Array([...Array(50).fill(20), ...Array(50).fill(230)]);
@@ -162,6 +189,27 @@ describe("re-set text replaces ONLY the glyphs, and closes the holes they leave"
     expect(w?.paths).toEqual([wrapper]); // glyphs gone, wrapper kept
     const n = out.find((o) => o.id === "n");
     expect(n?.paths.length).toBe(1); // letter holes closed: solid ground under the new type
+    expect(out.find((o) => o.id === "t")).toBeTruthy();
+  });
+
+  it("a re-set word also drops the old letters' counter islands (no orphans poking out)", () => {
+    // Dark letters on a page: each letter carries a counter hole, and the page
+    // showing through it was traced as a separate light island object.
+    const letters: Path[] = [];
+    const counters: Path[] = [];
+    for (let i = 0; i < 5; i++) {
+      const x = 20 + i * 6;
+      letters.push(rect(x, 40, 4, 6), [...rect(x + 1.2, 41.5, 1.6, 2)].reverse());
+      counters.push(rect(x + 1.2, 41.5, 1.6, 2));
+    }
+    const ink: EmbObject = { id: "ink", name: "Black fill", type: "fill", colorId: "black", paths: letters, params: {}, visible: true };
+    const page: EmbObject = { id: "pg", name: "White fill", type: "fill", colorId: "white", paths: counters, params: {}, visible: true };
+    const cl = detectTextClusters([ink, page]).filter((c) => c.colorId === "black");
+    expect(cl.length).toBe(1);
+    const lettering: EmbObject = { id: "t", name: "WORDS", type: "fill", colorId: "black", paths: [rect(22, 40, 20, 6)], params: {}, visible: true };
+    const out = applyManualText([ink, page], { textObjects: [lettering], removeIds: cl[0].removeIds, placed: 1, replaced: cl, closeHoles: true });
+    expect(out.find((o) => o.id === "pg")).toBeUndefined(); // every island was an old counter
+    expect(out.find((o) => o.id === "ink")).toBeUndefined(); // every glyph replaced
     expect(out.find((o) => o.id === "t")).toBeTruthy();
   });
 

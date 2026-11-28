@@ -418,6 +418,22 @@ export function applyManualText(objects: EmbObject[], res: ManualTextResult): Em
     return [...objects.filter((o) => !drop.has(o.id)), ...res.textObjects];
   }
   const inAny = (r: Path) => clusters.some((cl) => ringInCluster(r, cl));
+  // The replaced glyphs' own rings: an island sitting INSIDE one of these is
+  // that letter's COUNTER (the page showing through an A, R or O), traced as a
+  // separate light object. Once the word is re-set in a narrower font those
+  // islands no longer line up with any letter and poke out beside it.
+  const removedGlyphRings: Path[] = [];
+  for (const o of objects) if (drop.has(o.id)) for (const r of o.paths) if (inAny(r)) removedGlyphRings.push(r);
+  const ringMid = (r: Path) => {
+    let x = 0, y = 0;
+    for (const p of r) {
+      x += p.x;
+      y += p.y;
+    }
+    return { x: x / r.length, y: y / r.length };
+  };
+  const isOldCounter = (r: Path) =>
+    r.length >= 3 && inAny(r) && removedGlyphRings.some((g) => g !== r && pointInRing(ringMid(r), g));
   const kept: EmbObject[] = [];
   for (const o of objects) {
     if (drop.has(o.id)) {
@@ -426,12 +442,13 @@ export function applyManualText(objects: EmbObject[], res: ManualTextResult): Em
       else if (rest.length === o.paths.length) kept.push(o);
       continue;
     }
-    if (res.closeHoles && o.type === "fill" && o.paths.length > 1) {
+    if (res.closeHoles && o.type === "fill") {
       // Depth ≥ 1 = nested in another ring of the same object (a hole, or an
       // island inside a hole) — the cut-outs the old glyphs made.
       const nested = (i: number) =>
         o.paths.some((other, j) => j !== i && other.length >= 3 && o.paths[i].length > 0 && pointInRing(o.paths[i][0], other));
-      const rest = o.paths.filter((r, i) => !(nested(i) && inAny(r)));
+      const rest = o.paths.filter((r, i) => !(nested(i) && inAny(r)) && !isOldCounter(r));
+      if (rest.length === 0) continue; // the object was only old counters
       kept.push(rest.length < o.paths.length ? { ...o, paths: rest, nodes: undefined } : o);
       continue;
     }
