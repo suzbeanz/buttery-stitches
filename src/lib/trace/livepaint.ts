@@ -48,6 +48,8 @@ const INK_CHROMA_MAX = 70;
 const INK_MEAN_LUM_MAX = 90;
 /** Below this ink share of opaque pixels there's no linework to speak of. */
 const INK_MIN_FRACTION = 0.02;
+/** erosionSurvivor2 below this = the ink is thin linework only (no solid masses). */
+const THIN_ONLY_SURVIVOR = 0.1;
 /** Palette entries closer than this (RGB dist²) merge — two whites are one thread. */
 const PALETTE_MERGE_DIST2 = 32 * 32;
 /** A pixel further than this (RGB dist²) from its face's mean color is an
@@ -366,7 +368,11 @@ export function detectLineArt(imageData: ImageData): LineArtDetection {
 
   const opaqueFraction = opaqueCount / (W * H);
   const inkFraction = opaqueCount ? inkCount / opaqueCount : 0;
-  if (opaqueFraction < 0.05 || inkFraction < 0.05 || inkFraction > 0.4 || meanLum > INK_MEAN_LUM_MAX)
+  // Ink floor = live paint's own (INK_MIN_FRACTION). A pure line drawing — a
+  // floral outline, a colouring page, a scanned sketch — is only 2.5–5% ink;
+  // the old 5% floor rejected every one before the network test ran, and the
+  // Standard trace then filled their petals solid black.
+  if (opaqueFraction < 0.05 || inkFraction < INK_MIN_FRACTION || inkFraction > 0.4 || meanLum > INK_MEAN_LUM_MAX)
     return fail({});
 
   // Network test: linework is one big connected component, and it's THIN —
@@ -429,7 +435,11 @@ export function detectLineArt(imageData: ImageData): LineArtDetection {
     faceColors.push({ rgb: [s.r / s.n, s.g / s.n, s.b / s.n], w: s.n });
   });
   const faceFlatness = flatW ? flatSum / flatW : 255;
-  if (enclosedFaces < 3 || faceFlatness > 30)
+  // A drawing made of THIN lines only (two erosions leave almost nothing) is
+  // line art even when it encloses just one or two faces — a leaf outline, a
+  // two-colour stamp. Ink with solid masses still needs the 3-face evidence.
+  const minFaces = erosionSurvivor2 < THIN_ONLY_SURVIVOR ? 1 : 3;
+  if (enclosedFaces < minFaces || faceFlatness > 30)
     return fail({ largestInkShare, erosionSurvivor2, enclosedFaces, faceFlatness });
 
   // Distinct face colors (greedy cluster at dist² 40²) + 1 for the ink thread.
@@ -483,7 +493,7 @@ export function livePaintObjects(
   const offsetX = opts.offsetX ?? 0;
   const offsetY = opts.offsetY ?? 0;
 
-  const { img, mmPerPx, backgroundRgb, opaqueBg } = normalizeRaster(imageData, opts);
+  const { img, mmPerPx, backgroundRgb, opaqueBg, transparentBg } = normalizeRaster(imageData, opts);
   const { width: W, height: H, data } = img;
   const pxArea = mmPerPx * mmPerPx; // mm² of one working pixel
   const factor = Math.max(1, Math.round(opts.mmPerPx / mmPerPx));
@@ -817,7 +827,9 @@ export function livePaintObjects(
   // patch inside the drawing. Any genuinely coloured face (a fox's orange)
   // means light faces are deliberate (eye whites, cream cheeks): nothing is
   // flagged.
-  if (opaqueBg && backgroundRgb && faceObjs.length > 0) {
+  // Any OPAQUE page qualifies, not just a "solid" one: a scanned sketch's grey
+  // paper is noisy at the border (σ≈6) yet its faces match it exactly.
+  if (!transparentBg && backgroundRgb && faceObjs.length > 0) {
     const isPaper = (rgb: [number, number, number]) =>
       (rgb[0] - backgroundRgb[0]) ** 2 + (rgb[1] - backgroundRgb[1]) ** 2 + (rgb[2] - backgroundRgb[2]) ** 2 <=
       PAPER_FACE_MAX_DIST2;

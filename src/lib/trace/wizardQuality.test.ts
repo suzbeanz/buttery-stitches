@@ -3,7 +3,7 @@ import { quantizeImage, type RasterImage } from "./quantize";
 import { recognizeShape } from "./recognize";
 import { otsuThreshold, prepareLineForOcr, cleanOcrText, readingMatchesGlyphs } from "./ocrPrep";
 import { applyManualText, detectTextClusters, type ManualTextResult } from "./manualText";
-import { imageDataToObjects, livePaintObjects } from "./index";
+import { imageDataToObjects, livePaintObjects, detectLineArt } from "./index";
 import type { EmbObject, Path } from "../../types/project";
 
 /**
@@ -129,6 +129,25 @@ describe("paper inside the lines of a pure line drawing", () => {
     }) as unknown as ImageData;
     const res = imageDataToObjects(img, 2, traceOpts(200));
     expect(res.objects.some((o) => o.suspectedBackground && !o.name.includes("ring"))).toBe(false);
+  });
+});
+
+describe("line-art auto-detection covers pure, thin line drawings", () => {
+  it("a thin outline leaf (~2% ink, one enclosed area) is detected as line art", () => {
+    const img = raster(256, 256, (x, y) => {
+      const e = ((x - 128) / 70) ** 2 + ((y - 128) / 110) ** 2;
+      const onOutline = Math.abs(Math.sqrt(e) - 1) < 0.012; // ~2px pen line
+      const onVein = Math.abs(x - 128) < 1 && Math.abs(y - 128) < 100;
+      return onOutline || onVein ? [20, 20, 20] : [250, 248, 244];
+    }) as unknown as ImageData;
+    expect(detectLineArt(img).isLineArt).toBe(true);
+  });
+
+  it("a solid-filled badge (no thin network) is still NOT line art", () => {
+    const img = raster(256, 256, (x, y) =>
+      (x - 128) ** 2 + (y - 128) ** 2 < 100 ** 2 ? [29, 43, 85] : [255, 255, 255],
+    ) as unknown as ImageData;
+    expect(detectLineArt(img).isLineArt).toBe(false);
   });
 });
 
