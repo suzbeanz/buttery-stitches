@@ -14,9 +14,8 @@ import {
   furObjects,
   type DigitizeDetail,
 } from "../lib/trace";
-import { ocrWords, readTextLines } from "../lib/trace/ocr";
-import { prepareLineForOcr, cleanOcrText } from "../lib/trace/ocrPrep";
-import { recognizeTextObjects, applyTextRecognition } from "../lib/trace/textRecognize";
+import { readTextLines } from "../lib/trace/ocr";
+import { prepareLineForOcr, cleanOcrText, readingMatchesGlyphs } from "../lib/trace/ocrPrep";
 import {
   detectTextClusters,
   placeManualText,
@@ -127,8 +126,6 @@ export default function AutoDigitizeDialog({
   const [removeBackground, setRemoveBackground] = useState(true);
   const [detail, setDetail] = useState<DigitizeDetail>("balanced");
   const [userSetDetail, setUserSetDetail] = useState(false);
-  const [recognizeText, setRecognizeText] = useState(false);
-  const [userSetRecognize, setUserSetRecognize] = useState(false);
   // UP-FRONT QUESTIONS (small and skippable — sensible defaults, never block
   // the one-click path). Fabric flows into the applied project so the engine's
   // existing fabric profile (density/pull/underlay multipliers) picks it up;
@@ -300,13 +297,12 @@ export default function AutoDigitizeDialog({
     setNumColors(Math.max(floor, priorityDefaults(priority, base).colorCount));
   }, [imageData, userSetColors, method, lineArt, priority]);
 
-  // The priority question steers the DEFAULT detail level and text-recognition
-  // choice — but only until the user touches those controls themselves.
+  // The priority question steers the DEFAULT detail level — but only until the
+  // user touches that control themselves.
   useEffect(() => {
     const d = priorityDefaults(priority, MIN_COLORS); // colorCount unused here
     if (!userSetDetail) setDetail(d.detail);
-    if (!userSetRecognize) setRecognizeText(d.recognizeText);
-  }, [priority, userSetDetail, userSetRecognize]);
+  }, [priority, userSetDetail]);
 
   // LIVE re-trace: whenever the image or any setting changes, re-digitize after a
   // short debounce so dragging the stepper doesn't trace on every tick. The trace
@@ -374,27 +370,12 @@ export default function AutoDigitizeDialog({
               numColors,
             );
 
-        let finalObjects = objects;
-        if (recognizeText && objects.length > 0) {
-          // Re-set recognized words as crisp satin lettering. Degrades to the plain
-          // trace if OCR finds nothing or can't load — never worse than before.
-          try {
-            const [words, font] = await Promise.all([ocrWords(imageData), loadFont(DEFAULT_FONT_ID)]);
-            const rec = recognizeTextObjects({
-              words,
-              mmPerPx,
-              offsetXMm: offsetX,
-              offsetYMm: offsetY,
-              objects,
-              colors,
-              font,
-              fontId: DEFAULT_FONT_ID,
-            });
-            finalObjects = applyTextRecognition(objects, rec);
-          } catch {
-            /* OCR failed → keep the plain trace */
-          }
-        }
+        // Words are NEVER swapped out silently during the trace. (A whole-image
+        // OCR pass used to replace every object under each box it thought was a
+        // word, with no review — on a badge it read the artwork as "(ad)" and
+        // deleted the design.) Text is read per detected text area on the Text
+        // step instead, where every word is shown beside its crop to check.
+        const finalObjects = objects;
         if (!alive) return;
         setResult({ colors, objects: finalObjects });
         setKeptIds(new Set(colors.map((c) => c.id))); // keep all by default each trace
@@ -423,7 +404,7 @@ export default function AutoDigitizeDialog({
       alive = false;
       clearTimeout(handle);
     };
-  }, [imageData, svgShapes, isSvg, numColors, removeBackground, detail, recognizeText, hoop.wMm, hoop.hMm, hoop.name, method, furOverlap]);
+  }, [imageData, svgShapes, isSvg, numColors, removeBackground, detail, hoop.wMm, hoop.hMm, hoop.name, method, furOverlap]);
 
   // AUTO-READ the detected text areas once the user is past the Image step
   // (settings mostly final, so the trace — and its cluster ids — are stable).
@@ -440,7 +421,13 @@ export default function AutoDigitizeDialog({
         readings.forEach((r, k) => {
           const cl = textClusters[usable[k][1]];
           const text = cleanOcrText(r.text);
-          if (text && r.confidence >= OCR_MIN_CONFIDENCE && !userTypedIds.current.has(cl.id)) filled[cl.id] = text;
+          if (
+            text &&
+            r.confidence >= OCR_MIN_CONFIDENCE &&
+            readingMatchesGlyphs(text, cl.glyphCount) &&
+            !userTypedIds.current.has(cl.id)
+          )
+            filled[cl.id] = text;
         });
         const ids = Object.keys(filled);
         if (ids.length > 0) {
@@ -802,7 +789,7 @@ export default function AutoDigitizeDialog({
           </div>
           <p className="text-[11px] text-navy/55">
             {priority === "lettering"
-              ? "Traces fine detail and re-sets any words as clean satin type."
+              ? "Traces fine detail; any words are read for you on the Text step to re-set as clean satin type."
               : priority === "coverage"
                 ? "Packs the rows a touch tighter so fills sew fully covered on the first try."
                 : priority === "economy"
@@ -974,22 +961,6 @@ export default function AutoDigitizeDialog({
             Turns the flat backdrop transparent so only the subject is stitched.
           </p>
 
-          <label className="flex items-center gap-2 text-sm text-navy">
-            <input
-              type="checkbox"
-              checked={recognizeText}
-              onChange={(e) => {
-                setUserSetRecognize(true);
-                setRecognizeText(e.target.checked);
-              }}
-              className="accent-ink"
-            />
-            Recognize text as lettering
-          </label>
-          <p className="ml-6 text-[11px] text-navy/55">
-            Re-sets words in a clean satin font instead of tracing their pixels. Best on clear,
-            horizontal logo text; loads a recognizer the first time.
-          </p>
         </fieldset>
         )}
         </>

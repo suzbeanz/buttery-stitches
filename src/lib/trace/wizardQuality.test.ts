@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { quantizeImage, type RasterImage } from "./quantize";
 import { recognizeShape } from "./recognize";
-import { otsuThreshold, prepareLineForOcr, cleanOcrText } from "./ocrPrep";
+import { otsuThreshold, prepareLineForOcr, cleanOcrText, readingMatchesGlyphs } from "./ocrPrep";
 import { applyManualText, detectTextClusters, type ManualTextResult } from "./manualText";
 import { imageDataToObjects, livePaintObjects } from "./index";
 import type { EmbObject, Path } from "../../types/project";
@@ -149,6 +149,18 @@ describe("OCR line preparation", () => {
     expect(p.image.data[0]).toBe(255); // margin is white
     expect(p.inkFraction).toBeGreaterThan(0.05);
     expect(p.inkFraction).toBeLessThan(0.4);
+  });
+
+  it("only trusts a reading whose length fits the detected letter shapes", () => {
+    // A cartoon's three carrot leaves read as "w" — never auto-filled.
+    expect(readingMatchesGlyphs("w", 3)).toBe(false);
+    expect(readingMatchesGlyphs("X", 1)).toBe(false);
+    // Real words: one char per shape, give or take merged/dotted letters.
+    expect(readingMatchesGlyphs("BUTTER", 6)).toBe(true);
+    expect(readingMatchesGlyphs("EST 2026", 6)).toBe(true);
+    expect(readingMatchesGlyphs("KITCHEN", 7)).toBe(true);
+    // A long hallucination over a 3-blob cluster is rejected.
+    expect(readingMatchesGlyphs("ABCDEFGHIJKL", 3)).toBe(false);
   });
 
   it("cleans recognizer output: trims stray edge punctuation, rejects symbol-only junk", () => {

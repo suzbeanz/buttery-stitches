@@ -770,16 +770,16 @@ describe("AutoDigitizeDialog (wizard)", () => {
     expect(project.fabric).toBe("pile");
   });
 
-  it("Crisp lettering biases detail to Detailed and turns text recognition on", async () => {
+  it("Crisp lettering biases detail to Detailed and never swaps words out unreviewed", async () => {
     renderDialog();
     await waitForTrace();
     fireEvent.click(screen.getByRole("button", { name: "Crisp lettering" }));
     await waitFor(() =>
       expect(screen.getByRole("button", { name: "Detailed" }).getAttribute("aria-pressed")).toBe("true"),
     );
-    expect(
-      (screen.getByRole("checkbox", { name: /Recognize text as lettering/ }) as HTMLInputElement).checked,
-    ).toBe(true);
+    // No silent whole-image OCR replacement: words are only offered, per text
+    // area, on the Text step (it once read a badge's artwork as "(ad)").
+    expect(screen.queryByRole("checkbox", { name: /Recognize text as lettering/ })).toBeNull();
     // …and the biased detail actually reaches the tracer.
     await waitFor(() =>
       expect(vi.mocked(imageDataToObjects).mock.calls.at(-1)?.[2]?.detail).toBe("detailed"),

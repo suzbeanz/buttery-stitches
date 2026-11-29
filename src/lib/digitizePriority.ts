@@ -22,8 +22,6 @@ export interface PriorityDefaults {
   density?: number;
   /** Default for the per-object outline param (economy turns it off). */
   outline: boolean;
-  /** Whether the "Recognize text as lettering" assist defaults ON. */
-  recognizeText: boolean;
 }
 
 /** Solid coverage: pack rows a touch tighter than the 0.30 engine default so
@@ -49,13 +47,12 @@ export function priorityDefaults(
 ): PriorityDefaults {
   switch (priority) {
     case "lettering":
-      // Crisp lettering: catch fine letterforms (detailed trace) and default
-      // the re-set-as-type assist ON — authored satin type is THE lettering fix.
+      // Crisp lettering: catch fine letterforms (detailed trace). Words are
+      // read and offered for re-setting on the Text step (always, reviewed).
       return {
         colorCount: suggestedColors,
         detail: "detailed",
         outline: true,
-        recognizeText: true,
       };
     case "coverage":
       return {
@@ -63,7 +60,6 @@ export function priorityDefaults(
         detail: "balanced",
         density: COVERAGE_DENSITY,
         outline: true,
-        recognizeText: false,
       };
     case "economy":
       // Fewer stitches: bolder/simpler trace, one fewer thread (capped), lighter
@@ -73,14 +69,12 @@ export function priorityDefaults(
         detail: "smooth",
         density: ECONOMY_DENSITY,
         outline: false,
-        recognizeText: false,
       };
     default:
       return {
         colorCount: suggestedColors,
         detail: "balanced",
         outline: true,
-        recognizeText: false,
       };
   }
 }

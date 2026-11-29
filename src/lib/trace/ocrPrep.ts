@@ -102,3 +102,18 @@ export function cleanOcrText(raw: string): string {
     .replace(/^[^A-Za-z0-9&]+|[^A-Za-z0-9&.!?'’]+$/g, "");
   return /[A-Za-z0-9]/.test(s) ? s : "";
 }
+
+/**
+ * Is an OCR reading plausible for a text area of `glyphCount` detected letter
+ * shapes? Auto-fill turns a reading into sewn lettering by default, so a false
+ * positive is costly: a cartoon's three carrot leaves read as "w" and sewed as
+ * a satin letter W. A real word reads roughly one character per shape (touching
+ * letters can merge two into one shape; an i/j dot adds a shape), and anything
+ * shorter than two characters is never trusted.
+ */
+export function readingMatchesGlyphs(text: string, glyphCount: number | undefined): boolean {
+  const chars = text.replace(/[^A-Za-z0-9&]/g, "").length;
+  if (chars < 2) return false;
+  if (!glyphCount) return true;
+  return chars >= Math.floor(glyphCount * 0.6) && chars <= Math.ceil(glyphCount * 2) + 1;
+}

@@ -36,6 +36,9 @@ export interface DetectedTextCluster {
   quad: Point[];
   /** traced object ids this cluster's glyphs belong to (dropped when replaced). */
   removeIds: string[];
+  /** how many glyph-sized shapes the cluster grouped (≈ letters). Optional so
+   *  hand-built clusters (tests, callers) stay valid. */
+  glyphCount?: number;
 }
 
 export interface ManualTextOptions {
@@ -298,7 +301,7 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
   const raw = groups
     .map((g) => ({ g, frame: frameOf(g, cands) }))
     .filter(({ g, frame }) => frame.heightMm >= minHeightMm && wordLike(g, frame))
-    .map(({ frame }) => frame)
+    .map(({ g, frame }) => ({ ...frame, glyphCount: g.length }))
     .sort((a, b) => a.cy - b.cy || a.cx - b.cx);
   return raw.map((c, i) => {
     const ca = Math.cos(c.angleRad), sa = Math.sin(c.angleRad);
@@ -317,6 +320,7 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
       colorId: c.colorId,
       quad,
       removeIds: c.ids,
+      glyphCount: c.glyphCount,
     };
   });
 }

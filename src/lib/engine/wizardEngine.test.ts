@@ -184,3 +184,39 @@ describe("small lettering: every bar of an E/F sews IN its bar, never across a c
     }
   });
 });
+
+describe("small lettering survives Clean up with every letter stitched", () => {
+  let font: Font;
+  beforeAll(() => {
+    const buf = readFileSync(join(dirname(fileURLToPath(import.meta.url)), "..", "text", "fonts", "Oswald-Medium.ttf"));
+    font = parseFont(buf.buffer.slice(buf.byteOffset, buf.byteOffset + buf.byteLength) as ArrayBuffer);
+  });
+
+  it.each([
+    ["BAKEHOUSE", 2.5],
+    ["BAKEHOUSE", 3.5],
+    ["PORTLAND", 3],
+  ])("%s at %smm keeps all its letters", async (word, h) => {
+    const { fixStitches } = await import("../fix");
+    const { splitFillRegions } = await import("./fill");
+    const { object } = layoutText({ text: word as string, font, fontId: "oswald", heightMm: h as number, colorId: "c", name: word as string });
+    const sh = (r: { x: number; y: number }[]) => r.map((p) => ({ x: p.x + 20, y: p.y + 40 }));
+    const obj: EmbObject = {
+      ...object,
+      paths: object.paths.map(sh),
+      satinCenterlines: object.satinCenterlines?.map(sh),
+      text: { content: word as string, fontId: "oswald", heightMm: h as number, letterSpacingMm: 0 },
+    };
+    const project = fixStitches({ ...createEmptyProject(), widthMm: 100, heightMm: 100, colors: [{ id: "c", rgb: [200, 30, 30] }], objects: [obj] });
+    // Clean up used to strip sub-0.5mm "sliver" rings — whole small letters.
+    expect(project.objects[0].paths.length).toBe(obj.paths.length);
+    const sewn = generateDesign(project).filter((s) => !s.jump && !s.trim && !s.travel && !s.underlay);
+    const glyphs = splitFillRegions(obj.paths);
+    for (const g of glyphs) {
+      const xs = g.flat().map((p) => p.x), ys = g.flat().map((p) => p.y);
+      const [x0, x1, y0, y1] = [Math.min(...xs) - 0.3, Math.max(...xs) + 0.3, Math.min(...ys) - 0.3, Math.max(...ys) + 0.3];
+      const n = sewn.filter((s) => s.x >= x0 && s.x <= x1 && s.y >= y0 && s.y <= y1).length;
+      expect(n, `letter at x=${x0.toFixed(1)} has stitches`).toBeGreaterThan(5); // deleted letters had 0–4
+    }
+  });
+});

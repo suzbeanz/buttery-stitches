@@ -91,6 +91,11 @@ function dropSliverRings(o: EmbObject): EmbObject | null {
   // and the engine's medial renderer bean-retraces exactly those by design —
   // stripping them here would delete drawn detail from a live-paint trace.
   if (o.params.lineArt) return o;
+  // Lettering is authored geometry, never trace fringe: at 3mm a typed word's
+  // strokes measure 0.35–0.5mm, and this filter deleted whole letters (a re-set
+  // "BAKEHOUSE" sewed as "BA…O", "PORTLAND" as "POST AND") while Check still
+  // reported ready. The lettering engine floors thin strokes itself.
+  if (o.text || (o.satinCenterlines && o.satinCenterlines.length > 0)) return o;
   if (o.type !== "fill" || o.paths.length === 0) return o;
   const real = o.paths.filter((r) => ringMeanWidthMm(r) >= SLIVER_MEAN_W_MM);
   if (real.length === o.paths.length) return o;

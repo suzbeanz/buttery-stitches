@@ -15,14 +15,13 @@ const fill = (params: EmbObject["params"] = {}): EmbObject => ({
 describe("priorityDefaults", () => {
   it("balanced is a strict pass-through of the long-standing defaults", () => {
     const d = priorityDefaults("balanced", 4);
-    expect(d).toEqual({ colorCount: 4, detail: "balanced", outline: true, recognizeText: false });
+    expect(d).toEqual({ colorCount: 4, detail: "balanced", outline: true });
     expect(d.density).toBeUndefined();
   });
 
-  it("crisp lettering: detailed trace + text recognition on, colors untouched", () => {
+  it("crisp lettering: detailed trace, colors untouched", () => {
     const d = priorityDefaults("lettering", 5);
     expect(d.detail).toBe("detailed");
-    expect(d.recognizeText).toBe(true);
     expect(d.colorCount).toBe(5);
     expect(d.density).toBeUndefined();
     expect(d.outline).toBe(true);
@@ -35,7 +34,6 @@ describe("priorityDefaults", () => {
     expect(d.density!).toBeLessThan(0.6); // solid family, never sketch spacing
     expect(d.detail).toBe("balanced");
     expect(d.colorCount).toBe(4);
-    expect(d.recognizeText).toBe(false);
   });
 
   it("fewer stitches: smoother trace, lighter rows, one fewer thread (capped), outline off", () => {
