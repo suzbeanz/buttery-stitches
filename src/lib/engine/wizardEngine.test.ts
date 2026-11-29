@@ -220,3 +220,43 @@ describe("small lettering survives Clean up with every letter stitched", () => {
     }
   });
 });
+
+describe("scanline rasterize matches the per-cell winding rule exactly", () => {
+  it("agrees cell-for-cell on wobbly, nested, mixed-orientation rings", async () => {
+    const { rasterize } = await import("./medial");
+    let mismatches = 0;
+    let cells = 0;
+    for (let t = 0; t < 24; t++) {
+      const rings: { x: number; y: number }[][] = [];
+      for (let r = 0; r < 1 + (t % 4); r++) {
+        const n = 5 + ((t * 7 + r * 3) % 30);
+        const ring = Array.from({ length: n }, (_, i) => {
+          const a = (i / n) * Math.PI * 2;
+          const rr = (4 + r) * (1 + 0.3 * Math.sin(a * (3 + (t % 4)) + t));
+          return { x: 10 + r * 3 + rr * Math.cos(a), y: 10 + (t % 5) + rr * Math.sin(a) };
+        });
+        rings.push(r % 2 ? ring.reverse() : ring);
+      }
+      const g = rasterize(rings, 0.17)!;
+      for (let gy = 0; gy < g.h; gy++)
+        for (let gx = 0; gx < g.w; gx++) {
+          const px = g.ox + gx * g.cellMm;
+          const py = g.oy + gy * g.cellMm;
+          let w = 0;
+          for (const ring of rings)
+            for (let i = 0; i < ring.length; i++) {
+              const a = ring[i];
+              const b = ring[(i + 1) % ring.length];
+              const c = (b.x - a.x) * (py - a.y) - (b.y - a.y) * (px - a.x);
+              if (a.y <= py) {
+                if (b.y > py && c > 0) w++;
+              } else if (b.y <= py && c < 0) w--;
+            }
+          cells++;
+          if ((w !== 0 ? 1 : 0) !== g.cells[gy * g.w + gx]) mismatches++;
+        }
+    }
+    expect(cells).toBeGreaterThan(100000);
+    expect(mismatches).toBe(0);
+  });
+});

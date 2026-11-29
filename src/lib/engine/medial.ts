@@ -136,12 +136,52 @@ export function rasterize(rings: Path[], cellMm: number): Grid | null {
   const ox = minX - pad * cellMm;
   const oy = minY - pad * cellMm;
 
+  // SCANLINE nonzero fill — the same winding rule as `inside` (half-open edge
+  // test; a cell centre counts an edge when it lies strictly left of where the
+  // edge crosses its row), computed once per ROW instead of once per CELL. The
+  // per-cell test cost cells × edges: a dense mandala's 82-ring line-art object
+  // spent 40s here (89% of generateDesign) before a single stitch was laid.
   const cells = new Uint8Array(w * h);
+  const edges: [number, number, number, number][] = [];
+  for (const ring of rings) {
+    const m = ring.length;
+    for (let i = 0; i < m; i++) {
+      const a = ring[i];
+      const b = ring[(i + 1) % m];
+      if (a.y !== b.y) edges.push([a.x, a.y, b.x, b.y]);
+    }
+  }
+  const xs: number[] = [];
+  const ds: number[] = [];
+  const order: number[] = [];
   for (let gy = 0; gy < h; gy++) {
     const py = oy + gy * cellMm;
+    xs.length = 0;
+    ds.length = 0;
+    let total = 0;
+    for (const [ax, ay, bx, by] of edges) {
+      let d = 0;
+      if (ay <= py && by > py) d = 1;
+      else if (ay > py && by <= py) d = -1;
+      else continue;
+      xs.push(ax + ((py - ay) * (bx - ax)) / (by - ay));
+      ds.push(d);
+      total += d;
+    }
+    if (xs.length === 0) continue;
+    order.length = 0;
+    for (let k = 0; k < xs.length; k++) order.push(k);
+    order.sort((p, q) => xs[p] - xs[q]);
+    // Winding at x = Σ d over crossings strictly right of x.
+    let k = 0;
+    let wind = total;
     for (let gx = 0; gx < w; gx++) {
       const px = ox + gx * cellMm;
-      if (inside(px, py, rings)) cells[gy * w + gx] = 1;
+      while (k < order.length && xs[order[k]] <= px) {
+        wind -= ds[order[k]];
+        k++;
+      }
+      if (wind !== 0) cells[gy * w + gx] = 1;
     }
   }
   return { w, h, cellMm, ox, oy, cells };
