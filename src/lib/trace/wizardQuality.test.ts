@@ -1,9 +1,9 @@
 import { describe, it, expect } from "vitest";
-import { quantizeImage, type RasterImage } from "./quantize";
+import { quantizeImage, sampleStride, type RasterImage } from "./quantize";
 import { recognizeShape } from "./recognize";
 import { otsuThreshold, prepareLineForOcr, cleanOcrText, readingMatchesGlyphs } from "./ocrPrep";
 import { applyManualText, detectTextClusters, type ManualTextResult } from "./manualText";
-import { imageDataToObjects, livePaintObjects, detectLineArt } from "./index";
+import { imageDataToObjects, livePaintObjects, detectLineArt, suggestColorCount } from "./index";
 import type { EmbObject, Path } from "../../types/project";
 
 /**
@@ -275,3 +275,50 @@ describe("re-set text replaces ONLY the glyphs, and closes the holes they leave"
     expect(out.find((o) => o.id === "n")?.paths.length).toBe(navy.paths.length);
   });
 });
+
+describe("colour count and palette on flat cartoon art", () => {
+  type C = [number, number, number];
+  // Horizontal bands of exact colours with the given pixel shares.
+  const bands = (w: number, h: number, cols: [C, number][]): RasterImage => {
+    const rows: C[] = [];
+    for (const [c, share] of cols) for (let i = 0; i < Math.round(share * h); i++) rows.push(c);
+    return raster(w, h, (_x, y) => rows[Math.min(y, rows.length - 1)]);
+  };
+  it("the colour sampler never aliases onto a few columns (stride coprime with width)", () => {
+    // 700px wide: the old stride of 140px saw only columns 0,140,…,560 — a
+    // red area between them did not exist for the suggestion.
+    const img = raster(700, 800, (x) => (x < 140 ? [30, 44, 85] : x >= 150 && x < 270 ? [229, 57, 70] : [255, 255, 255]));
+    expect(suggestColorCount(img as unknown as ImageData, 2, 12)).toBe(3);
+    for (const [total, width] of [[560000, 700], [640000, 800], [1000, 10]])
+      expect(gcdOf(sampleStride(total, width, 4000), width)).toBe(1);
+  });
+  it("a solid sibling hue counts: a dark hill beside a mid-green one", () => {
+    const img = bands(800, 800, [
+      [[255, 255, 255], 0.6],
+      [[92, 184, 92], 0.39],
+      [[63, 143, 63], 0.01],
+    ]);
+    expect(suggestColorCount(img as unknown as ImageData, 2, 12)).toBe(3);
+  });
+  it("k-means at the true count returns the art's exact colours, no mud between them", () => {
+    // An owl's palette with its real shares; seeding from the overall mean
+    // left a greige centre (#beaa9c) owning two browns.
+    const owl: [C, number][] = [
+      [[255, 255, 255], 0.592],
+      [[111, 71, 43], 0.129],
+      [[232, 201, 160], 0.09],
+      [[166, 117, 77], 0.051],
+      [[139, 94, 60], 0.0505],
+      [[192, 143, 98], 0.0417],
+      [[245, 179, 53], 0.0127],
+      [[36, 26, 20], 0.0068],
+      [[240, 138, 36], 0.0062],
+    ];
+    const pal = quantizeImage(bands(700, 2000, owl), 9).palette;
+    for (const [c] of owl) expect(Math.min(...pal.map((p) => (p[0] - c[0]) ** 2 + (p[1] - c[1]) ** 2 + (p[2] - c[2]) ** 2))).toBeLessThan(50);
+  });
+});
+
+function gcdOf(a: number, b: number): number {
+  return b === 0 ? a : gcdOf(b, a % b);
+}

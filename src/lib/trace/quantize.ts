@@ -98,6 +98,20 @@ export function dist2(a: RGB, r: number, g: number, b: number): number {
 }
 
 /**
+ * Pixel stride for sampling about `target` pixels of a width×height raster.
+ * The stride is made COPRIME with the width: a stride that divides it (140 on
+ * a 700px image) lands every sample on the same few columns, and the colour
+ * shares it reports are those columns', not the image's — an owl's 5% wing
+ * brown read as 1%.
+ */
+export function sampleStride(total: number, width: number, target: number, min = 1): number {
+  let step = Math.max(min, Math.floor(total / target));
+  const gcd = (a: number, b: number): number => (b === 0 ? a : gcd(b, a % b));
+  while (width > 1 && gcd(step, width) !== 1) step++;
+  return step;
+}
+
+/**
  * k-means color palette (Lloyd's algorithm) with a deterministic, well-spread
  * seeding: start from the overall mean, then repeatedly add the sample farthest
  * from the chosen centers (k-means++ greedy). This separates distinct hues a
@@ -126,7 +140,14 @@ export function kmeansPalette(samples: RGB[], numColors: number, iters = 12): RG
   const minSupport = Math.max(3, Math.floor(samples.length * SEED_MIN_SUPPORT));
   const supported = samples.filter((s) => (support.get(bucketOf(s)) ?? 0) >= minSupport);
   const seedPool = supported.length >= k * 4 ? supported : samples;
-  const centers: RGB[] = [averageColor(samples)];
+  // First seed: the most-supported colour itself, never the overall MEAN —
+  // on flat art the mean is mud between real colours (owl browns + white
+  // averaged to a greige that kept a whole cluster), and Lloyd can't move a
+  // centre off a blend whose members straddle two colours.
+  let modeKey = -1;
+  let modeN = -1;
+  for (const [key, n] of support) if (n > modeN) [modeKey, modeN] = [key, n];
+  const centers: RGB[] = [averageColor(samples.filter((s) => bucketOf(s) === modeKey))];
   while (centers.length < k) {
     let far: RGB = seedPool[0];
     let farD = -1;
@@ -801,7 +822,7 @@ export function quantizeImage(
   const total = width * height;
 
   // Sample opaque colors (cap the count so large images stay fast).
-  const step = Math.max(1, Math.floor(total / 20000));
+  const step = sampleStride(total, width, 20000);
   const samples: RGB[] = [];
   for (let i = 0; i < total; i += step) {
     const o = i * 4;

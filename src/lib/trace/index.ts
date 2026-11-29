@@ -15,6 +15,7 @@ import {
   removeInnerBackdrop,
   dist2 as colorDist2,
   distToSegment2,
+  sampleStride,
   RESCUE_OUTLIER_MIN_DIST2,
   BLEND_SEGMENT_MAX_DIST2,
   type RGB,
@@ -663,7 +664,7 @@ export function imageDataToObjects(
 export function estimateColorComplexity(imageData: ImageData): number {
   const { data } = imageData;
   const seen = new Set<number>();
-  const step = Math.max(4, Math.floor(data.length / 4 / 2000)) * 4;
+  const step = sampleStride(data.length / 4, imageData.width, 2000, 4) * 4;
   for (let i = 0; i + 3 < data.length; i += step) {
     if (data[i + 3] < 8) continue; // skip transparent
     const key =
@@ -701,6 +702,22 @@ const SUGGEST_DETAIL_MIN_SAMPLES = 3;
  *  (uniform spread ≈ 32²/12 ≈ 85 per channel, ≈250 summed). */
 const SUGGEST_DETAIL_MAX_SCATTER = 150;
 
+/** A tight bucket at least this share is a solid sibling colour… */
+const SUGGEST_SIBLING_MIN_SHARE = 0.005;
+/** …which counts when it is at least ~40 RGB units from every major. */
+const SUGGEST_SIBLING_MIN_DIST2 = 40 * 40;
+
+/** Does c project strictly BETWEEN a and b? An anti-alias blend lies between
+ *  its parents; a colour beyond an endpoint (a darker shade of one parent) is
+ *  not a blend of the pair, however close it sits to that endpoint. */
+function betweenParents(c: RGB, a: RGB, b: RGB): boolean {
+  const ab = [b[0] - a[0], b[1] - a[1], b[2] - a[2]];
+  const len2 = ab[0] ** 2 + ab[1] ** 2 + ab[2] ** 2;
+  if (len2 === 0) return false;
+  const t = ((c[0] - a[0]) * ab[0] + (c[1] - a[1]) * ab[1] + (c[2] - a[2]) * ab[2]) / len2;
+  return t > 0.05 && t < 0.95;
+}
+
 export function suggestColorCount(imageData: ImageData, min = 2, max = 12): number {
   let img: { data: Uint8ClampedArray | number[] } = imageData;
   if (borderIsTransparent(imageData)) {
@@ -712,7 +729,7 @@ export function suggestColorCount(imageData: ImageData, min = 2, max = 12): numb
   // Per-bucket channel sums and squared sums: means for the distance tests,
   // variance for the tightness test.
   const sums = new Map<number, [number, number, number, number, number, number]>();
-  const step = Math.max(4, Math.floor(data.length / 4 / 4000)) * 4;
+  const step = sampleStride(data.length / 4, imageData.width, 4000, 4) * 4;
   let total = 0;
   for (let i = 0; i + 3 < data.length; i += step) {
     if (data[i + 3] < 8) continue; // skip transparent
@@ -754,16 +771,19 @@ export function suggestColorCount(imageData: ImageData, min = 2, max = 12): numb
       ((s[0] / f) ** 2 + (s[1] / f) ** 2 + (s[2] / f) ** 2);
     if (scatter > SUGGEST_DETAIL_MAX_SCATTER) continue; // noise/AA sharing a bucket
     const mean = meanOf(key);
-    const farFromAll = majors.every(
-      (m) => colorDist2(m, mean[0], mean[1], mean[2]) > RESCUE_OUTLIER_MIN_DIST2,
-    );
+    // A SOLID sibling hue (≥0.5%, tight) needs only to be clearly distinct
+    // from every major — an owl's orange feet beside its tan face, a dark
+    // hill beside a mid-green one; the full outlier distance is for the
+    // rarer specks, where noise is likelier.
+    const minDist2 = share >= SUGGEST_SIBLING_MIN_SHARE ? SUGGEST_SIBLING_MIN_DIST2 : RESCUE_OUTLIER_MIN_DIST2;
+    const farFromAll = majors.every((m) => colorDist2(m, mean[0], mean[1], mean[2]) > minDist2);
     if (!farFromAll) continue;
     // Anti-alias mid-tones are far from BOTH parents yet sit on the straight
     // line between them — the same segment test the blend-sliver dissolver uses.
     let onBlendSegment = false;
     for (let a = 0; a < majors.length && !onBlendSegment; a++)
       for (let b = a + 1; b < majors.length; b++)
-        if (distToSegment2(mean, majors[a], majors[b]) <= BLEND_SEGMENT_MAX_DIST2) {
+        if (betweenParents(mean, majors[a], majors[b]) && distToSegment2(mean, majors[a], majors[b]) <= BLEND_SEGMENT_MAX_DIST2) {
           onBlendSegment = true;
           break;
         }
