@@ -29,6 +29,7 @@ import { parseSvgShapes } from "../lib/trace/svgParse";
 import { svgShapesToObjects } from "../lib/trace/svgImport";
 import { mergeSimilarColors, consolidateFringeColors } from "../lib/thread/reduce";
 import { matchColorsToChart } from "../lib/thread/match";
+import { carryColorEdits } from "../lib/thread/carryEdits";
 import { THREAD_CHARTS } from "../lib/thread/catalog";
 import { pathsBounds } from "../lib/geometry";
 import { polygonArea } from "../lib/trace/classify";
@@ -163,6 +164,15 @@ export default function AutoDigitizeDialog({
   // The live trace result. Re-runs (debounced) whenever the settings change.
   const [result, setResult] = useState<{ colors: ThreadColor[]; objects: EmbObject[] } | null>(null);
   const [keptIds, setKeptIds] = useState<Set<string>>(new Set());
+  // COLOUR EDITS SURVIVE A RE-TRACE. Changing the colour count (or detail)
+  // re-traces with fresh colour ids; recolours, renames and skips used to be
+  // silently reset. Each trace records every colour's ORIGINAL traced shade and
+  // name; the next trace hands an edit to the new colour nearest that shade.
+  const tracedRef = useRef<Map<string, { rgb: [number, number, number]; name?: string }>>(new Map());
+  const resultRef = useRef(result);
+  resultRef.current = result;
+  const keptRef = useRef(keptIds);
+  keptRef.current = keptIds;
   // Objects the tracer flagged as possible leftover page background, excluded
   // by default — a deliberate rim and a page halo look identical, so the USER
   // decides here (a visible keep/skip chip) instead of the tracer silently
@@ -377,8 +387,17 @@ export default function AutoDigitizeDialog({
         // step instead, where every word is shown beside its crop to check.
         const finalObjects = objects;
         if (!alive) return;
-        setResult({ colors, objects: finalObjects });
-        setKeptIds(new Set(colors.map((c) => c.id))); // keep all by default each trace
+        const { colors: carried, skipped } = carryColorEdits(
+          colors,
+          resultRef.current?.colors ?? [],
+          tracedRef.current,
+          keptRef.current,
+        );
+        tracedRef.current = new Map(colors.map((c) => [c.id, { rgb: c.rgb, name: c.name }]));
+        setResult({ colors: carried, objects: finalObjects });
+        // Keep all by default each trace — except colours whose earlier twin the
+        // user had skipped.
+        setKeptIds(new Set(carried.filter((c) => !skipped.has(c.id)).map((c) => c.id)));
         // Suspected-background regions start EXCLUDED but visible as a chip.
         setExcludedIds(new Set(finalObjects.filter((o) => o.suspectedBackground).map((o) => o.id)));
         setStyleById({}); // a fresh trace = fresh colorIds, so clear overrides
@@ -579,6 +598,24 @@ export default function AutoDigitizeDialog({
    *  pass. Turning artwork into stitches is the studio's job (Clean up · Check
    *  · Stitch view), AFTER the user has reshaped and recolored the tracing
    *  with the full editing toolset. Instant: no engine, no cleanup. */
+  // Adding a big trace runs the stitch engine synchronously (seconds on a
+  // detailed cartoon). Show a busy state and let it PAINT before the work
+  // starts, so the tap visibly registers instead of the page just freezing.
+  const [applying, setApplying] = useState(false);
+  function requestApply() {
+    if (applying) return;
+    setApplying(true);
+    requestAnimationFrame(() =>
+      setTimeout(() => {
+        try {
+          apply();
+        } finally {
+          setApplying(false);
+        }
+      }, 0),
+    );
+  }
+
   function apply() {
     if (!result) return;
     const colors = result.colors.filter((c) => keptIds.has(c.id));
@@ -1230,7 +1267,7 @@ export default function AutoDigitizeDialog({
         <div className="flex items-center justify-between gap-2">
           <button
             onClick={onClose}
-            className="rounded-sm border-2 border-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-ink hover:bg-butter-200"
+            className="rounded-sm border-2 border-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-ink hover:bg-butter-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             Cancel
           </button>
@@ -1238,7 +1275,7 @@ export default function AutoDigitizeDialog({
             {step > 0 && (
               <button
                 onClick={goBack}
-                className="rounded-sm border-2 border-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-ink hover:bg-butter-200"
+                className="rounded-sm border-2 border-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-ink hover:bg-butter-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               >
                 Back
               </button>
@@ -1247,17 +1284,18 @@ export default function AutoDigitizeDialog({
               <button
                 onClick={goNext}
                 disabled={!result || updating}
-                className="rounded-sm border-2 border-ink bg-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-cream shadow-press-sm transition-transform hover:bg-ink-deep active:translate-y-[2px] active:shadow-none disabled:opacity-50"
+                className="rounded-sm border-2 border-ink bg-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-cream shadow-press-sm transition-transform hover:bg-ink-deep active:translate-y-[2px] active:shadow-none disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               >
                 Next
               </button>
             ) : (
               <button
-                onClick={apply}
-                disabled={keptObjects.length === 0 || updating}
-                className="rounded-sm border-2 border-ink bg-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-cream shadow-press-sm transition-transform hover:bg-ink-deep active:translate-y-[2px] active:shadow-none disabled:opacity-50"
+                onClick={requestApply}
+                disabled={keptObjects.length === 0 || updating || applying}
+                aria-busy={applying}
+                className="rounded-sm border-2 border-ink bg-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-cream shadow-press-sm transition-transform hover:bg-ink-deep active:translate-y-[2px] active:shadow-none disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               >
-                Add artwork
+                {applying ? "Adding…" : "Add artwork"}
               </button>
             )}
           </div>

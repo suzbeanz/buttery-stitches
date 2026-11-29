@@ -117,7 +117,7 @@ describe("ReviewBar", () => {
     expect(rows.length).toBe(2);
     expect(rows[0].textContent).toContain("Region 1 of 2");
     expect(rows[1].contains(screen.getByRole("button", { name: "Next region" }))).toBe(true);
-    expect(rows[1].contains(screen.getByRole("button", { name: "Close review" }))).toBe(true);
+    expect(rows[1].contains(screen.getByRole("button", { name: "Accept all regions and close review" }))).toBe(true);
   });
 
   // ── Optional per-region refine ─────────────────────────────────────────

@@ -282,6 +282,8 @@ export default function ReviewBar() {
                 key={t}
                 onClick={() => setType(t)}
                 aria-pressed={active}
+                // The text label hides on phones — the name must not.
+                aria-label={TYPE_LABEL[t]}
                 data-tip={TYPE_LABEL[t]}
                 data-tip-side="top"
                 className={`tap-target flex items-center gap-1 px-2.5 py-1 font-label font-semibold uppercase tracking-wide ${
@@ -329,7 +331,8 @@ export default function ReviewBar() {
 
         <button
           onClick={endReview}
-          aria-label="Close review"
+          // An X reads as "discard"; it actually KEEPS everything — say so.
+          aria-label="Accept all regions and close review"
           data-tip="Accept all & close"
           data-tip-side="top"
           // Edge button: end-anchor the (always-present, transparent) tooltip

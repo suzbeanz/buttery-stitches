@@ -246,7 +246,7 @@ export default function TopBar({
     // Name the road ahead: the wizard delivers ARTWORK, and new users need to
     // hear that stitches are a later, deliberate step (the review bar below
     // walks the pieces; this points past it).
-    toast("Artwork added — reshape and recolor freely, then Clean up → Stitch view when you're ready", "success");
+    toast("Artwork added — reshape and recolor freely, then use Clean up (in the … menu on phones) to make stitches", "success");
     // Walk the user through each freshly-traced region (confirm type, keep/skip).
     // Guarded against an empty trace inside startReview. Runs after setProject so
     // the ids already exist in the project.
@@ -296,6 +296,13 @@ export default function TopBar({
   }
 
   function cleanUp() {
+    // Clean up is synchronous and can take seconds on a detailed design; say
+    // so first and let that paint, rather than freezing with no feedback.
+    toast("Cleaning up the stitching…", "info");
+    requestAnimationFrame(() => setTimeout(runCleanUp, 0));
+  }
+
+  function runCleanUp() {
     const { project: cleaned, report } = fixStitchesWithReport(project);
     setProject(cleaned);
     // Most fixes are invisible in edit view (params/order), so jump to the
