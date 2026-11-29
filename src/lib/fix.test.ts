@@ -244,6 +244,7 @@ describe("fixStitches", () => {
       underlayEnabled: 0,
       reordered: false,
       seamsTrapped: 0,
+      piecesRemoved: 0,
     });
   });
 
@@ -268,6 +269,8 @@ describe("fixStitches", () => {
     ];
     const out = fixStitches(p).objects;
     expect(out.length).toBe(2); // the speck is gone, the broad fill + real mark remain
+    // …and Clean up SAYS it removed something (it used to be silent).
+    expect(fixStitchesWithReport({ ...p, objects: [makeObjectFromPaths("fill", [broadFill], "c1"), makeObjectFromPaths("fill", [speck], "c1")] }).report.piecesRemoved).toBeGreaterThan(0);
   });
 
   it("leaves an isolated fill untrapped", () => {

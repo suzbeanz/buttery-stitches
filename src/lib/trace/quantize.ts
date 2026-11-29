@@ -104,16 +104,33 @@ export function dist2(a: RGB, r: number, g: number, b: number): number {
  * dominant background would otherwise starve under plain median-cut — e.g. a red
  * mark and a blue mark on cream stay red and blue instead of merging to mud.
  */
+/** A seed colour's coarse bucket must hold at least this fraction of the
+ *  samples (see kmeansPalette). */
+const SEED_MIN_SUPPORT = 0.002;
+
 export function kmeansPalette(samples: RGB[], numColors: number, iters = 12): RGB[] {
   const k = Math.max(1, numColors);
   if (samples.length <= k) return samples.map((c) => [...c] as RGB);
 
   // --- seed: mean, then farthest-point (greedy k-means++) ---
+  // Seeds are drawn only from colours with real SUPPORT: lossy compression
+  // scatters ringing pixels (pink where red meets white, purple where navy
+  // meets red) that are individually the "farthest" colours, and they won the
+  // seed slots while a genuine 10% light-blue area was absorbed into white.
+  // A flat area piles its samples into one coarse bucket; ringing spreads
+  // across many. Tiny real features that lose a slot here are handed one back
+  // by rescueDetailComponents.
+  const bucketOf = (c: RGB) => ((c[0] >> 4) << 8) | ((c[1] >> 4) << 4) | (c[2] >> 4);
+  const support = new Map<number, number>();
+  for (const s of samples) support.set(bucketOf(s), (support.get(bucketOf(s)) ?? 0) + 1);
+  const minSupport = Math.max(3, Math.floor(samples.length * SEED_MIN_SUPPORT));
+  const supported = samples.filter((s) => (support.get(bucketOf(s)) ?? 0) >= minSupport);
+  const seedPool = supported.length >= k * 4 ? supported : samples;
   const centers: RGB[] = [averageColor(samples)];
   while (centers.length < k) {
-    let far: RGB = samples[0];
+    let far: RGB = seedPool[0];
     let farD = -1;
-    for (const s of samples) {
+    for (const s of seedPool) {
       let md = Infinity;
       for (const c of centers) md = Math.min(md, dist2(c, s[0], s[1], s[2]));
       if (md > farD) {

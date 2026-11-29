@@ -21,12 +21,35 @@ export async function loadImageData(file: File, maxDim = 512): Promise<ImageData
     const w = Math.max(1, Math.round(img.width * scale));
     const h = Math.max(1, Math.round(img.height * scale));
 
+    // Shrink in HALVING steps: a single large downscale (a 4000px upload →
+    // 512px is 8×) samples only a few source pixels per output pixel, so flat
+    // art comes out aliased — stair-stepped edges and speckle that traced
+    // worse than the same art uploaded at 800px. Each ≤2× step averages
+    // properly, so a big file is never worse than a small one.
+    let src: CanvasImageSource = img;
+    let sw = img.width;
+    let sh = img.height;
+    while (sw / 2 >= w && sh / 2 >= h) {
+      const step = document.createElement("canvas");
+      step.width = Math.max(w, Math.round(sw / 2));
+      step.height = Math.max(h, Math.round(sh / 2));
+      const sctx = step.getContext("2d");
+      if (!sctx) break;
+      sctx.imageSmoothingEnabled = true;
+      sctx.imageSmoothingQuality = "high";
+      sctx.drawImage(src, 0, 0, step.width, step.height);
+      src = step;
+      sw = step.width;
+      sh = step.height;
+    }
     const canvas = document.createElement("canvas");
     canvas.width = w;
     canvas.height = h;
     const ctx = canvas.getContext("2d");
     if (!ctx) throw new Error("Canvas 2D context unavailable.");
-    ctx.drawImage(img, 0, 0, w, h);
+    ctx.imageSmoothingEnabled = true;
+    ctx.imageSmoothingQuality = "high";
+    ctx.drawImage(src, 0, 0, w, h);
     return ctx.getImageData(0, 0, w, h);
   } finally {
     URL.revokeObjectURL(url);

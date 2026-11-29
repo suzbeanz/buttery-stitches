@@ -413,6 +413,9 @@ export interface CleanupReport {
   reordered: boolean;
   /** fills whose edges were trapped against a neighbour */
   seamsTrapped: number;
+  /** sub-thread specks/slivers removed (too thin or small to sew). Optional so
+   *  hand-built reports stay valid. */
+  piecesRemoved?: number;
 }
 
 export function fixStitches(project: Project): Project {
@@ -438,9 +441,23 @@ export function fixStitchesWithReport(project: Project): { project: Project; rep
   // strip sub-thread SLIVER rings (a 0.3 mm crescent along a colour boundary sews
   // as a ridge, never as coverage). Done after the change report so its indices
   // stay aligned.
+  let piecesRemoved = 0;
   const kept = fixed
-    .map(dropSliverRings)
-    .filter((o): o is EmbObject => o !== null && !isSpeck(o));
+    .map((o) => {
+      const d = dropSliverRings(o);
+      // Count what goes, so the toast can SAY so: a Clean up that silently
+      // deleted a whole fine-detail object read as "nothing important changed".
+      piecesRemoved += d === null ? o.paths.length : o.paths.length - d.paths.length;
+      return d;
+    })
+    .filter((o): o is EmbObject => {
+      if (o === null) return false;
+      if (isSpeck(o)) {
+        piecesRemoved += o.paths.length;
+        return false;
+      }
+      return true;
+    });
 
   // Stable group by color: preserve first-seen color order and the relative
   // order within each color, but bring same-color objects together.
@@ -478,7 +495,7 @@ export function fixStitchesWithReport(project: Project): { project: Project; rep
 
   return {
     project: { ...project, objects: trapped },
-    report: { fillStylesSet, densityFixed, underlayEnabled, reordered, seamsTrapped },
+    report: { fillStylesSet, densityFixed, underlayEnabled, reordered, seamsTrapped, piecesRemoved },
   };
 }
 

@@ -70,6 +70,10 @@ function cleanupMessage(r: CleanupReport): string {
   if (r.densityFixed) parts.push(`fixed ${r.densityFixed} densit${r.densityFixed > 1 ? "ies" : "y"}`);
   if (r.underlayEnabled) parts.push(`added underlay to ${r.underlayEnabled}`);
   if (r.seamsTrapped) parts.push(`trapped ${r.seamsTrapped} seam${r.seamsTrapped > 1 ? "s" : ""}`);
+  if (r.piecesRemoved)
+    parts.push(
+      `removed ${r.piecesRemoved} piece${r.piecesRemoved > 1 ? "s" : ""} too thin or tiny to sew (Undo brings ${r.piecesRemoved > 1 ? "them" : "it"} back)`,
+    );
   return parts.length ? `Cleaned up — ${parts.join(", ")}.` : "Already tidy — nothing to change.";
 }
 

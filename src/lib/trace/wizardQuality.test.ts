@@ -58,6 +58,31 @@ describe("JPEG twins: one flat colour split by compression noise is re-united", 
   });
 });
 
+describe("k-means seeds come from real colour areas, not scattered JPEG ringing", () => {
+  it("a 10% light-blue area survives when ringing outliers are sprinkled along edges", () => {
+    // White page, navy block, light-blue block, red dot — plus ~1% scattered
+    // saturated outliers (what JPEG ringing leaves along every edge). Farthest-
+    // point seeding used to spend slots on the outliers and fold the light
+    // blue into white.
+    const img = raster(200, 200, (x, y) => {
+      const v = Math.sin(x * 12.9898 + y * 78.233) * 43758.5453;
+      const r = v - Math.floor(v);
+      // ringing: each outlier a DIFFERENT colour (it spreads, never pools)
+      if (r < 0.02) {
+        const k = r / 0.02;
+        return [Math.round(60 + 190 * k), Math.round(240 * (1 - k)), Math.round(120 + 120 * Math.sin(k * 40))];
+      }
+      if (x > 20 && x < 90 && y > 20 && y < 180) return [30, 54, 87];
+      if (x > 110 && x < 180 && y > 20 && y < 90) return [168, 218, 220];
+      if ((x - 145) ** 2 + (y - 140) ** 2 < 20 ** 2) return [228, 57, 69];
+      return [255, 255, 255];
+    });
+    const q = quantizeImage(img, 5);
+    const lightBlue = q.palette.some(([r, g, b]) => Math.abs(r - 168) < 20 && Math.abs(g - 218) < 20 && Math.abs(b - 220) < 20);
+    expect(lightBlue).toBe(true);
+  });
+});
+
 describe("shape snapping centres on the SHAPE, not its vertex density", () => {
   it("an unevenly sampled circle snaps concentric with the true circle", () => {
     // Dense vertices on one side (a noisy, anti-aliased stretch), sparse on
