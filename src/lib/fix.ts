@@ -59,6 +59,17 @@ function isSmallElement(paths: EmbObject["paths"]): boolean {
   return Math.min(w, h) < UNDERLAY_MIN_DIM_MM || w * h < UNDERLAY_MIN_AREA_MM2;
 }
 
+/** Even-odd point-in-ring (local helper for the hole test). */
+function pointInRingFix(p: { x: number; y: number }, ring: Path): boolean {
+  let inside = false;
+  for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
+    const a = ring[i];
+    const b = ring[j];
+    if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) inside = !inside;
+  }
+  return inside;
+}
+
 /** True when a fill is a genuine sub-mm speck that should be dropped. */
 function isSpeck(o: EmbObject): boolean {
   if (o.type !== "fill" || o.paths.length === 0) return false;
@@ -390,8 +401,15 @@ export function fixObjectStitches(object: EmbObject): EmbObject {
       const kind = classifyRegion(object.paths, { satinMaxWidthMm: SATIN_WIDTH_THRESHOLD });
       // A small round dot (a golf ball, an eye) sews smooth as a satin block, where
       // tatami leaves rough little rows — so prefer satin for it too.
+      // …but NOT a dot with a hole in it: a pupil carries its highlight as a
+      // hole, satin then wraps radially around that hole and its ends meet in
+      // a wedge (synthetic users: deformed eyes in 7 of 8 cartoons). Flat rows
+      // leave the highlight a clean hole.
+      const holed = object.paths.some((r, i) =>
+        r.length > 0 && object.paths.some((o, j) => j !== i && o.length >= 3 && pointInRingFix(r[0], o)),
+      );
       params.fillStyle =
-        object.text || kind !== "tatami" || isSmallRoundFill(object.paths)
+        object.text || kind !== "tatami" || (isSmallRoundFill(object.paths) && !holed)
           ? "satin"
           : broadFillStyle(object.paths);
     }

@@ -224,6 +224,53 @@ const CARVE_GROOVE_MM = 0.8;
  * (and so the jumps) between a region's satin strokes without changing any
  * stitch geometry.
  */
+/** A round blob wider than this (mm, across its narrow side) sews as flat
+ *  rows, not satin — see columnsFor in generateObjectRuns. */
+const ROUND_SATIN_MAX_MM = 3.5;
+
+/** Compact, near-elliptical outline: 4πA/P² ≥ 0.6, with P the CONVEX HULL's
+ *  perimeter so traced jaggies and a highlight biting the edge don't count
+ *  against it (a cartoon pupil scores ~0.8, a stroke < 0.4): a pupil, a dot,
+ *  a nose — not a stroke, a letter or a curled shape (solidity gate). No size
+ *  cap. */
+function isRoundBlob(region: Path[]): boolean {
+  const hull = convexHull(region[0]);
+  let per = 0;
+  for (let i = 0; i < hull.length; i++) per += distance(hull[i], hull[(i + 1) % hull.length]);
+  // NET area: a ring band (an annulus) is a stroke and keeps its satin.
+  const area = regionAreaMm2(region);
+  const hullArea = Math.abs(polygonArea(hull));
+  return per > 0 && hullArea > 0 && area / hullArea >= ROUND_MIN_SOLIDITY && (4 * Math.PI * area) / (per * per) >= 0.6;
+}
+/** Area ÷ hull area: a pupil less its highlight bite keeps ~0.85; an S, C or
+ *  any curled serpentine shape falls well below. */
+const ROUND_MIN_SOLIDITY = 0.8;
+
+/** Andrew's monotone-chain convex hull. */
+function convexHull(pts: Path): Path {
+  const s = [...pts].sort((a, b) => a.x - b.x || a.y - b.y);
+  if (s.length < 3) return s;
+  const cross = (o: Point, a: Point, b: Point) => (a.x - o.x) * (b.y - o.y) - (a.y - o.y) * (b.x - o.x);
+  const lower: Point[] = [];
+  for (const p of s) {
+    while (lower.length >= 2 && cross(lower[lower.length - 2], lower[lower.length - 1], p) <= 0) lower.pop();
+    lower.push(p);
+  }
+  const upper: Point[] = [];
+  for (let i = s.length - 1; i >= 0; i--) {
+    const p = s[i];
+    while (upper.length >= 2 && cross(upper[upper.length - 2], upper[upper.length - 1], p) <= 0) upper.pop();
+    upper.push(p);
+  }
+  return lower.slice(0, -1).concat(upper.slice(0, -1));
+}
+
+/** Narrow-side span (mm) of a ring's bounding box. */
+function roundSpanMm(ring: Path): number {
+  const b = pathsBounds([ring]);
+  return b ? Math.min(b.maxX - b.minX, b.maxY - b.minY) : 0;
+}
+
 /** Net area (mm²) of a fill region: outer ring minus its holes. */
 function regionAreaMm2(region: Path[]): number {
   if (region.length === 0) return 0;
@@ -1235,7 +1282,16 @@ export function generateObjectRuns(
   // falls back to tatami exactly as before. An explicit fillStyle wins.
   const autoStyle = object.params.fillStyle === undefined;
   const columnsFor = (region: Path[]): SatinColumn[] =>
-    satin || (autoStyle && meanStrokeWidthMm(region) <= AUTO_SATIN_MAX_WIDTH_MM)
+    // A ROUND region with a HOLE (a pupil and its highlight), or one too big to
+  // cross with a single satin (a disc's medial skeleton collapses to a point
+  // and its throws radiate as spokes), never satins:
+    // the columns wrap radially around the hole and their ends meet in a
+    // wedge — synthetic users found deformed eyes in 7 of 8 cartoons. It falls
+    // through to flat rows, which leave the highlight a clean hole. Lettering
+    // and line-art strokes (rings, counters) keep their satin.
+    !object.text && !p.lineArt && isRoundBlob(region) && (region.length > 1 || roundSpanMm(region[0]) > ROUND_SATIN_MAX_MM)
+      ? []
+      : satin || (autoStyle && meanStrokeWidthMm(region) <= AUTO_SATIN_MAX_WIDTH_MM)
       ? acceptableSatin(
           region,
           density,

@@ -945,7 +945,11 @@ export function livePaintObjects(
       // Same thread as the line network (one color group in fixStitches, and
       // the lineArt rank keeps the strokes on top). No pull comp: blobs abut
       // the strokes that will cover their edges.
-      blobObj.params = { ...blobObj.params, pullComp: 0 };
+      // FLAT fill, never satin: a pupil carries a highlight hole, and satin
+      // wrapped its throws radially around that hole, meeting in a visible
+      // wedge (synthetic users: deformed eyes in 7 of 8 cartoons). One-grain
+      // tatami leaves the highlight a clean hole.
+      blobObj.params = { ...blobObj.params, pullComp: 0, fillStyle: "tatami" };
       objects.push(blobObj);
       // Strokes = ink minus the blob bodies, but keep a thin overlap ring so
       // the network stays CONNECTED through a blob (a pupil touching the lid

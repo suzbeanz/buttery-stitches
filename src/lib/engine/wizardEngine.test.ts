@@ -260,3 +260,48 @@ describe("scanline rasterize matches the per-cell winding rule exactly", () => {
     expect(mismatches).toBe(0);
   });
 });
+
+describe("cartoon pupils sew as flat rows, never radial satin spokes", () => {
+  // A traced cartoon pupil (~8.7×10.7mm) with its highlight biting deep into
+  // the upper-right edge, as Clean up hands it over (fillStyle satin). Satin
+  // across a disc collapses the medial skeleton to a point and the throws
+  // radiate as spokes meeting in a wedge — "deformed eyes" in 7 of 8 cartoons.
+  const tracedPupil: Path = "41.98,46.96 40.48,45.69 39.40,46.41 38.05,45.78 37.87,44.52 39.47,43.06 37.80,41.40 37.62,41.44 37.16,41.56 36.56,41.75 35.95,41.99 35.45,42.27 35.03,42.62 34.64,43.04 34.29,43.50 33.98,44.00 33.74,44.52 33.57,45.01 33.45,45.55 33.37,46.11 33.33,46.67 33.33,47.23 33.38,47.75 33.49,48.33 33.67,48.91 33.90,49.47 34.17,49.99 34.46,50.45 34.78,50.87 35.13,51.24 35.53,51.56 35.98,51.80 36.50,51.97 37.08,52.09 37.70,52.14 38.30,52.11 38.86,51.98 39.32,51.76 39.78,51.44 40.22,51.06 40.63,50.63 40.99,50.18 41.29,49.73 41.54,49.13 41.74,48.40 41.87,47.70 41.95,47.17"
+    .split(" ")
+    .map((s) => s.split(",").map(Number))
+    .map(([x, y]) => ({ x, y }));
+  const highlight: Path = [];
+  for (let i = 0; i < 24; i++) highlight.push({ x: 36 + 1.2 * Math.cos((-i / 24) * 2 * Math.PI), y: 47 + 1.2 * Math.sin((-i / 24) * 2 * Math.PI) });
+  // Length share of long stitches within the best 30° direction band: flat
+  // rows put nearly everything in one band, spokes spread across all of them.
+  const parallelShare = (paths: Path[]) => {
+    const project: Project = {
+      ...createEmptyProject(),
+      widthMm: 100,
+      heightMm: 100,
+      colors: [{ id: "ink", rgb: [40, 25, 15] }],
+      objects: [
+        { id: "eye", name: "Ink solids", type: "fill", colorId: "ink", paths, params: { pullComp: 0, fillStyle: "satin", density: 0.32, underlay: true }, visible: true },
+      ],
+    };
+    const st = generateDesign(project).filter((s) => !s.underlay);
+    const bins = new Array(12).fill(0);
+    let total = 0;
+    for (let i = 1; i < st.length; i++) {
+      const a = st[i - 1];
+      const b = st[i];
+      if (a.jump || b.jump || a.trim || b.trim) continue;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      if (len < 1.5) continue;
+      bins[Math.floor((((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI + 180) % 180) / 15) % 12] += len;
+      total += len;
+    }
+    return Math.max(...bins.map((v, i) => v + bins[(i + 1) % 12])) / total;
+  };
+  it("a pupil with its highlight biting the edge", () => {
+    expect(parallelShare([tracedPupil])).toBeGreaterThan(0.7);
+  });
+  it("a pupil with its highlight as an interior hole", () => {
+    expect(parallelShare([tracedPupil, highlight])).toBeGreaterThan(0.7);
+  });
+});
