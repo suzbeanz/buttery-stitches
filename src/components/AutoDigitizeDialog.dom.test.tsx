@@ -140,6 +140,10 @@ async function toColors(count = "3") {
   clickNext();
   await screen.findByText(/Colors found/);
 }
+async function toColorsFromImage() {
+  clickNext();
+  await screen.findByText(/Colors found/);
+}
 /** Click Add artwork on the wizard's LAST step (Colors normally; Text when
  *  text-like clusters were found) and return the applied project — the apply
  *  is synchronous verbatim artwork, no stitch pass. */
@@ -305,6 +309,23 @@ describe("AutoDigitizeDialog (wizard)", () => {
     await waitFor(() =>
       expect(vi.mocked(imageDataToObjects).mock.calls.length).toBeGreaterThan(before),
     );
+  });
+
+  it("says how many thread colors the design really uses when it differs from the budget", async () => {
+    // Budget 4 (suggestColorCount), the trace finds 3 — the bear said "8" but
+    // listed 6, and the user couldn't tell which to trust.
+    renderDialog();
+    await waitForTrace();
+    expect(screen.getByText(/Uses 3 thread colors/)).toBeTruthy();
+    await toColorsFromImage();
+    expect(document.querySelectorAll("[data-found-colors]").length).toBeLessThanOrEqual(1);
+  });
+
+  it("warns when the source image is too small for the hoop", async () => {
+    // The mocked image is 10×10 px stretched over ~92mm.
+    renderDialog();
+    await waitForTrace();
+    expect(screen.getByText(/This image is small \(10×10 px\)/)).toBeTruthy();
   });
 
   it("re-traces when the detail level changes", async () => {

@@ -57,6 +57,12 @@ type WizardStep = 0 | 1 | 2;
 
 /** Above this estimated color count, the image is probably a photo. */
 const PHOTO_COMPLEXITY = 160;
+/** Above this many mm per source pixel the image is too small for the hoop:
+ *  curves stair-step and thin parts fall below a pixel (a 250px kitten on a
+ *  100mm design is 0.37mm/px). Warned, never blocked. */
+const LOW_RES_MM_PER_PX = 0.33;
+/** …and the resolution the warning recommends instead. */
+const GOOD_MM_PER_PX = 0.15;
 /** How long to wait after a settings change before re-tracing (ms). */
 const RETRACE_DEBOUNCE_MS = 250;
 const MIN_COLORS = 2;
@@ -755,6 +761,21 @@ export default function AutoDigitizeDialog({
           </div>
         )}
 
+        {!isSvg && imageData && mmMap && mmMap.mmPerPx > LOW_RES_MM_PER_PX && (
+          <div className="mb-3 rounded bg-butter-200 px-2 py-1.5 text-[12px] text-navy" data-low-res>
+            <p className="flex gap-1.5">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0 text-stamp" aria-hidden />
+              <span>
+                This image is small ({imageData.width}×{imageData.height} px) for a{" "}
+                {Math.round(Math.max(imageData.width, imageData.height) * mmMap.mmPerPx)} mm design — curves
+                and thin details may come out blocky. A larger original (at least{" "}
+                {Math.ceil((Math.max(imageData.width, imageData.height) * mmMap.mmPerPx) / GOOD_MM_PER_PX / 100) * 100} px
+                across) stitches smoother.
+              </span>
+            </p>
+          </div>
+        )}
+
         {svgTextCount > 0 && (
           <div className="mb-3 rounded bg-butter-200 px-2 py-1.5 text-[12px] text-navy">
             <p className="flex gap-1.5">
@@ -959,6 +980,15 @@ export default function AutoDigitizeDialog({
               </StepBtn>
             </div>
           </div>
+          {/* The stepper is a BUDGET; the trace can land on fewer threads (the
+              background isn't stitched, near-duplicate shades merge). Say what
+              the design actually uses so the count never contradicts the list. */}
+          {result && result.colors.length !== numColors && (
+            <p className="mb-1 text-right text-[11px] font-semibold text-navy/70" data-found-colors={result.colors.length}>
+              Uses {result.colors.length} thread {result.colors.length === 1 ? "color" : "colors"}
+              {result.colors.length < numColors ? " — this art has no more distinct shades" : ""}
+            </p>
+          )}
           <p className="mb-3 text-[11px] text-navy/55">
             More colors catch finer detail and thin parts (and add thread changes); fewer keep it bold
             and simple. Logos look best at 3–5; try 6–8 for detailed multi-shade artwork. The preview updates as you change this.
