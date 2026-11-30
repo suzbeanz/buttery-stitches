@@ -5,6 +5,7 @@ import { otsuThreshold, prepareLineForOcr, cleanOcrText, readingMatchesGlyphs } 
 import { applyManualText, detectTextClusters, type ManualTextResult } from "./manualText";
 import { imageDataToObjects, livePaintObjects, detectLineArt, suggestColorCount } from "./index";
 import type { EmbObject, Path } from "../../types/project";
+import { tooSmallTextRows } from "./smallDetail";
 
 /**
  * Regression locks for the image-wizard quality pass: each test pins one
@@ -350,5 +351,22 @@ describe("a frame drawn to the image edge is design, the page inside it is not",
     expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(90); // the full-width frame (100mm canvas)
     const white = colors.find((c) => c.rgb[0] > 240 && c.rgb[1] > 240);
     for (const o of objects.filter((q) => q.colorId === white?.id)) expect(o.suspectedBackground, o.name).toBe(true);
+  });
+});
+
+describe("the tracer reports what it drops as too small to stitch", () => {
+  it("a tagline of 2×6px letter strokes under a logo comes back as a text row", () => {
+    // 600×400 white page, a dark-red disc (the logo), and under it a caption
+    // of tiny dark-red strokes — each under the 1mm² despeckle floor.
+    const img = raster(600, 400, (x, y) => {
+      if ((x - 300) ** 2 + (y - 170) ** 2 < 120 ** 2) return [106, 4, 15];
+      if (y >= 330 && y < 336 && x >= 200 && x < 400 && x % 8 < 2) return [106, 4, 15];
+      return [255, 255, 255];
+    });
+    const mmPerPx = 0.153;
+    const r = imageDataToObjects(img as unknown as ImageData, 2, { mmPerPx, removeBackground: true, detail: "balanced" });
+    const rows = tooSmallTextRows(r.tooSmall ?? []);
+    expect(rows.length).toBe(1);
+    expect(rows[0].maxX - rows[0].minX).toBeGreaterThan(25); // ~200px × 0.153
   });
 });

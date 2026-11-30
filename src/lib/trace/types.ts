@@ -1,3 +1,4 @@
+import type { Bounds } from "../geometry";
 import type { EmbObject, ThreadColor } from "../../types/project";
 
 /** Detail level for auto-digitize: bolder & cleaner ↔ finer & busier. */
@@ -53,6 +54,10 @@ export interface DigitizeOptions {
 export interface DigitizeResult {
   colors: ThreadColor[];
   objects: EmbObject[];
+  /** Bounds (mm) of pieces dropped as too small to stitch at this size — the
+   *  wizard checks them for a line of text that would otherwise vanish
+   *  without a word (see tooSmallTextRows). */
+  tooSmall?: Bounds[];
 }
 
 /**

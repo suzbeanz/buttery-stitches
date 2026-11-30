@@ -328,6 +328,17 @@ describe("AutoDigitizeDialog (wizard)", () => {
     expect(screen.getByText(/This image is small \(10×10 px\)/)).toBeTruthy();
   });
 
+  it("says so when a line of small text was too small to stitch, instead of dropping it silently", async () => {
+    vi.mocked(imageDataToObjects).mockReturnValue({
+      colors: COLORS,
+      objects: OBJECTS,
+      tooSmall: Array.from({ length: 20 }, (_, i) => ({ minX: 30 + i * 1.2, minY: 70, maxX: 30.3 + i * 1.2, maxY: 71.4 })),
+    });
+    renderDialog();
+    await waitForTrace();
+    expect(screen.getByText(/A line of small text \(about 1.4 mm tall\)/)).toBeTruthy();
+  });
+
   it("re-traces when the detail level changes", async () => {
     renderDialog();
     await waitForTrace();

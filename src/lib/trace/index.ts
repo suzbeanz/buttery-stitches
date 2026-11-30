@@ -2,7 +2,7 @@ import ImageTracer from "imagetracerjs";
 import type { EmbObject, Path, Point, ThreadColor } from "../../types/project";
 import { newId } from "../id";
 import { makeObjectFromPaths } from "../objects";
-import { pathsBounds } from "../geometry";
+import { pathsBounds, type Bounds } from "../geometry";
 import { douglasPeucker, refineTracedRing } from "./simplify";
 import { polygonArea, polygonPerimeter } from "./classify";
 import { recognizeShape } from "./recognize";
@@ -239,6 +239,7 @@ export function tracedataToObjects(
   }
 
   const colors: ThreadColor[] = [];
+  const tooSmall: Bounds[] = [];
   const built: { object: EmbObject; area: number; stroke: boolean; bg?: boolean }[] = [];
 
   // Human hue names for the palette ("Red", "Light Blue", "Black") so the
@@ -323,7 +324,13 @@ export function tracedataToObjects(
       if (isBackground && touchesBorder(pxOuter, td.width, td.height)) return;
       const rawOuter = simp(pxOuter);
       const area = polygonArea(rawOuter);
-      if (area < minAreaMm2) return; // despeckle
+      if (area < minAreaMm2) {
+        // despeckle — but remember where, so a line of too-small lettering is
+        // reported instead of vanishing silently.
+        const b = pathsBounds([clampToImage(clean(rawOuter))]);
+        if (b && !isBackground) tooSmall.push(b);
+        return;
+      }
       const perim = polygonPerimeter(rawOuter);
       const meanWidth = perim > 0 ? (2 * area) / perim : 0; // ≈ stroke width for a thin shape
       const length = perim / 2;
@@ -493,14 +500,14 @@ export function tracedataToObjects(
   // them and return the basic (already sewable) trace. Real designs never
   // approach it; only un-digitisable input does.
   const totalRings = objects.reduce((s, o) => s + o.paths.length, 0);
-  if (totalRings > PATHOLOGICAL_RING_CAP) return { colors, objects };
+  if (totalRings > PATHOLOGICAL_RING_CAP) return { colors, objects, tooSmall };
 
   const ordered = opts.idealize === false ? objects : idealizeDesign(objects);
   // Gap-proof the color boundaries LAST — after idealization, or a re-snapped
   // primitive would undo the expansion. Stacking runs first (a filled hole
   // needs no underlap), then the remaining boundaries get the underlap.
-  if (opts.underlap === false) return { colors, objects: ordered };
-  return { colors, objects: stackSmallFeatures(ordered) };
+  if (opts.underlap === false) return { colors, objects: ordered, tooSmall };
+  return { colors, objects: stackSmallFeatures(ordered), tooSmall };
 }
 
 /** A traced region thinner than this (mean width, mm) is line-art (a stroke), not

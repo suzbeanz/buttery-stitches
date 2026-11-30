@@ -31,7 +31,8 @@ import { mergeSimilarColors, consolidateFringeColors } from "../lib/thread/reduc
 import { matchColorsToChart } from "../lib/thread/match";
 import { carryColorEdits } from "../lib/thread/carryEdits";
 import { THREAD_CHARTS } from "../lib/thread/catalog";
-import { pathsBounds } from "../lib/geometry";
+import { pathsBounds, type Bounds } from "../lib/geometry";
+import { tooSmallTextRows } from "../lib/trace/smallDetail";
 import { polygonArea } from "../lib/trace/classify";
 import { styleObject, SKETCH_DENSITY, STITCH_STYLE_OPTIONS, type StitchStyle } from "../lib/stitchStyle";
 import { priorityDefaults, applyPriorityParams, type DigitizePriority } from "../lib/digitizePriority";
@@ -169,6 +170,9 @@ export default function AutoDigitizeDialog({
   const [loadFailed, setLoadFailed] = useState(false);
   // The live trace result. Re-runs (debounced) whenever the settings change.
   const [result, setResult] = useState<{ colors: ThreadColor[]; objects: EmbObject[] } | null>(null);
+  // Lines of lettering the trace had to drop as too small to stitch at this
+  // size — said out loud instead of vanishing (a 10px tagline under a logo).
+  const [smallTextRows, setSmallTextRows] = useState<Bounds[]>([]);
   const [keptIds, setKeptIds] = useState<Set<string>>(new Set());
   // COLOUR EDITS SURVIVE A RE-TRACE. Changing the colour count (or detail)
   // re-traces with fresh colour ids; recolours, renames and skips used to be
@@ -401,6 +405,7 @@ export default function AutoDigitizeDialog({
         );
         tracedRef.current = new Map(colors.map((c) => [c.id, { rgb: c.rgb, name: c.name }]));
         setResult({ colors: carried, objects: finalObjects });
+        setSmallTextRows("tooSmall" in traced && traced.tooSmall ? tooSmallTextRows(traced.tooSmall) : []);
         // Keep all by default each trace — except colours whose earlier twin the
         // user had skipped.
         setKeptIds(new Set(carried.filter((c) => !skipped.has(c.id)).map((c) => c.id)));
@@ -771,6 +776,20 @@ export default function AutoDigitizeDialog({
                 and thin details may come out blocky. A larger original (at least{" "}
                 {Math.ceil((Math.max(imageData.width, imageData.height) * mmMap.mmPerPx) / GOOD_MM_PER_PX / 100) * 100} px
                 across) stitches smoother.
+              </span>
+            </p>
+          </div>
+        )}
+
+        {smallTextRows.length > 0 && (
+          <div className="mb-3 rounded bg-butter-200 px-2 py-1.5 text-[12px] text-navy" data-small-text>
+            <p className="flex gap-1.5">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0 text-stamp" aria-hidden />
+              <span>
+                {smallTextRows.length === 1 ? "A line of small text" : `${smallTextRows.length} lines of small text`} (about{" "}
+                {Math.max(0.1, Math.round((smallTextRows[0].maxY - smallTextRows[0].minY) * 10) / 10)} mm tall) is too small
+                to stitch at this size and was left out. Embroidered lettering needs about 4 mm — make the design
+                larger, or add the words afterwards with the Text tool at a sewable size.
               </span>
             </p>
           </div>
