@@ -766,6 +766,12 @@ function pecEncode(w: ByteWriter, stitches: Stitch[]): void {
   let colorTwo = true;
   let jumping = true;
   let init = true;
+  // Deviation from pyembroidery, which flags EVERY jump after the first as a
+  // TRIM: a short travel the design deliberately left untrimmed became a cut
+  // (PES carried 2.3–2.7× DST's trims for the same design). A jump is now
+  // trim-flagged only when a TRIM or colour change precedes it, and only its
+  // FIRST segment (one cut per move); plain travel stays 0x10.
+  let trimPending = false;
   let xx = 0;
   let yy = 0;
   for (const stitch of stitches) {
@@ -787,9 +793,13 @@ function pecEncode(w: ByteWriter, stitches: Stitch[]): void {
       // write_stitch: GROUP_LONG is False, so always short form (per-axis).
       writeValue(w, dx, false, 0);
       writeValue(w, dy, false, 0);
+      trimPending = false;
     } else if (data === JUMP) {
       jumping = true;
-      const code = init ? JUMP_CODE : TRIM_CODE;
+      const code = init || !trimPending ? JUMP_CODE : TRIM_CODE;
+      // One cut per move: the long move's remaining segments are plain jumps
+      // (each flagged segment is another cutter cycle on the machine).
+      trimPending = false;
       writeValue(w, dx, true, code);
       writeValue(w, dy, true, code);
     } else if (data === COLOR_CHANGE) {
@@ -801,12 +811,15 @@ function pecEncode(w: ByteWriter, stitches: Stitch[]): void {
       w.bytes([0xfe, 0xb0]);
       w.u8(colorTwo ? 0x02 : 0x01);
       colorTwo = !colorTwo;
+      trimPending = true;
+    } else if (data === TRIM) {
+      trimPending = true;
     } else if (data === END) {
       w.u8(0xff);
       break;
     }
-    // STOP and TRIM: no-ops in pec_encode (STOP is pre-expanded to a duplicate
-    // colour change upstream; TRIM is realised as the next JUMP's TRIM flag).
+    // STOP: a no-op here (pre-expanded to a duplicate colour change upstream).
+    // TRIM is realised as the following JUMPs' TRIM flag (above).
     init = false;
   }
 }

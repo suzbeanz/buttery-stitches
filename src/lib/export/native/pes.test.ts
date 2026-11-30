@@ -229,3 +229,29 @@ describe("PEC colour slots stay the thread's colour family", () => {
     });
   });
 });
+
+describe("PEC trims follow the plan's trims", () => {
+  it("an untrimmed travel jump stays a jump; only the planned trim cuts", () => {
+    // One colour: square, an UNTRIMMED 60mm travel jump, square, a TRIM and a
+    // jump, square. pyembroidery flagged both jumps as trims (PES carried
+    // 2.3–2.7× DST's trims); the plan asks for exactly one.
+    const plan: StitchPlan = {
+      blocks: [
+        {
+          rgb: 0x2050c0,
+          cmds: [...sq(0, 0, 100), ["j", 600, 0], ...sq(600, 0, 100), ["t"], ["j", 1200, 0], ...sq(1200, 0, 100)],
+        },
+      ],
+    };
+    const split = splitPlanForFormat(plan, "pes");
+    const dec = decodePec(encodePes(split));
+    expect(dec.trims).toBe(1);
+    // Every planned penetration, in order (pyembroidery's PEC writer adds a
+    // zero-length lock at an untrimmed jump's landing point — unchanged).
+    const want = expectedStitches(split);
+    let k = 0;
+    for (const p of dec.stitches) if (k < want.length && p.x === want[k].x && p.y === want[k].y) k++;
+    expect(k).toBe(want.length);
+    expect(dec.stitches.length - want.length).toBeLessThanOrEqual(1);
+  });
+});
