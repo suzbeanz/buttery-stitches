@@ -1,4 +1,5 @@
 import type { StitchPlan, PlanCmd } from "../index";
+import { colorDistance } from "../../thread/match";
 
 /**
  * Native Brother PES (version 1) embroidery file writer — pure TypeScript, no
@@ -45,7 +46,7 @@ type Stitch = [number, number, number];
 // Brother PEC thread palette (EmbThreadPec.get_thread_set). Index 0 is a
 // sentinel `None`; real colours are 1..64. RGB triples, in chart order.
 // ---------------------------------------------------------------------------
-const PEC_PALETTE: ([number, number, number] | null)[] = [
+export const PEC_PALETTE: ([number, number, number] | null)[] = [
   null,
   [14, 31, 124], [10, 85, 163], [0, 135, 119], [75, 107, 175], [237, 23, 31],
   [209, 92, 0], [145, 54, 151], [228, 154, 203], [145, 95, 172], [158, 214, 125],
@@ -108,19 +109,46 @@ function findNearestColorIndex(
  * behaviour closely enough that the final per-thread indices agree (validated by
  * the oracle).
  */
-function buildUniquePalette(threadRgbs: number[]): number[] {
+/** CIELAB ΔE beyond which a fallback PEC slot reads as a different colour. */
+const PEC_FREE_SLOT_MAX_DE = 20;
+
+export function buildUniquePalette(threadRgbs: number[]): number[] {
   const chart: ([number, number, number] | null)[] = PEC_PALETTE.map((c) => c);
   const lookup: ([number, number, number] | null)[] = new Array(PEC_PALETTE.length).fill(null);
   const seen = new Set<number>();
+  const pinned = new Map<number, number>();
   for (const rgb of threadRgbs) {
     if (seen.has(rgb)) continue;
     seen.add(rgb);
     const index = findNearestColorIndex(rgb, chart);
     if (index === null) break;
+    // Deviation from pyembroidery: when this thread's nearest FREE slot is a
+    // different colour to the eye (a fourth owl brown pushed onto grey
+    // "Pewter"), it SHARES its true nearest slot instead. Machines that read
+    // only the PEC index then show brown for every brown; the exact RGB still
+    // travels in the thread list. Byte output is unchanged whenever no thread
+    // falls that far.
+    // (Judged in CIELAB: pyembroidery's redmean metric itself ranks grey
+    // Pewter nearest to a mid brown.)
+    const own: [number, number, number] = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255];
+    if (colorDistance(own, PEC_PALETTE[index]!) > PEC_FREE_SLOT_MAX_DE) {
+      let nearest = index;
+      let nd = Infinity;
+      PEC_PALETTE.forEach((c, i) => {
+        if (!c) return;
+        const d = colorDistance(own, c);
+        if (d < nd) [nd, nearest] = [d, i];
+      });
+      if (nearest !== index) {
+        lookup[nearest] = PEC_PALETTE[nearest];
+        pinned.set(rgb, nearest);
+        continue;
+      }
+    }
     chart[index] = null; // entries may not be reused
     lookup[index] = PEC_PALETTE[index];
   }
-  return threadRgbs.map((rgb) => findNearestColorIndex(rgb, lookup) ?? 0);
+  return threadRgbs.map((rgb) => pinned.get(rgb) ?? findNearestColorIndex(rgb, lookup) ?? 0);
 }
 
 // ---------------------------------------------------------------------------
