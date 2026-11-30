@@ -1384,6 +1384,11 @@ function StepBtn({
  *  stitch look belongs to the studio's Stitch view). Drawing flat polygons
  *  instead of running the whole engine per keystroke also makes every toggle
  *  instant, on phones too. A veil dims it while a fresh trace is in flight. */
+/** Row spacing (mm) the preview hatches an open fill with — a little wider
+ *  than the real rows so the open look reads at thumbnail size. */
+const PREVIEW_OPEN_ROW_MM = 1.6;
+const isOpenFill = (o: EmbObject) => o.params.fillStyle === "sketch" || o.params.fillStyle === "crosshatch";
+
 function DigitizePreview({
   objects,
   colorById,
@@ -1476,6 +1481,32 @@ function DigitizePreview({
           for (let i = 1; i < ring.length; i++) ctx.lineTo(px(ring[i].x), py(ring[i].y));
           ctx.closePath();
         }
+        if (isOpenFill(o)) {
+          // OPEN fills (sketch, crosshatch) sew as spaced rows with fabric
+          // showing between them — paint them as hatching, or the Sketch look
+          // previews pixel-identical to Solid.
+          const b = pathsBounds(o.paths);
+          if (!b) continue;
+          ctx.save();
+          ctx.clip("evenodd");
+          ctx.strokeStyle = fillStyle;
+          ctx.lineWidth = Math.max(0.75, scale * 0.3);
+          const gap = Math.max(3, scale * PREVIEW_OPEN_ROW_MM);
+          const x0 = px(b.minX), y0 = py(b.minY), x1 = px(b.maxX), y1 = py(b.maxY);
+          const span = x1 - x0 + (y1 - y0);
+          const dirs = o.params.fillStyle === "crosshatch" ? [1, -1] : [1];
+          ctx.beginPath();
+          for (const d of dirs)
+            for (let t = 0; t <= span; t += gap) {
+              // 45° rows across the region's box (mirrored for the cross pass)
+              const ax = d > 0 ? x0 + t : x1 - t;
+              ctx.moveTo(ax, y0);
+              ctx.lineTo(ax - d * (y1 - y0), y1);
+            }
+          ctx.stroke();
+          ctx.restore();
+          continue;
+        }
         ctx.fillStyle = fillStyle;
         ctx.fill("evenodd");
       }
@@ -1492,6 +1523,7 @@ function DigitizePreview({
       ref={wrapRef}
       data-preview
       data-preview-objects={objects.length}
+      data-preview-open-fills={objects.filter(isOpenFill).length}
       className="relative flex h-28 items-center justify-center overflow-hidden rounded border border-navy/10 bg-white sm:h-40"
     >
       {box ? (

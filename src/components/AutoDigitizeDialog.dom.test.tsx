@@ -704,7 +704,11 @@ describe("AutoDigitizeDialog (wizard)", () => {
     const onApply = renderDialog();
     await waitForTrace("4");
     // The Fill look toggle exists only for line art; flip it to Sketch.
+    const openFills = () => document.querySelector("[data-preview]")?.getAttribute("data-preview-open-fills");
+    expect(openFills()).toBe("0");
     fireEvent.click(screen.getByRole("button", { name: "Sketch" }));
+    // The preview SHOWS the open look (it rendered pixel-identical to Solid).
+    await waitFor(() => expect(openFills()).toBe("1"));
     await toColors("4");
     const project = await addArtwork(onApply);
     const byId = new Map(project.objects.map((o) => [o.id, o]));
