@@ -160,7 +160,7 @@ export default function ContextMenu({
             >
               <it.icon size={15} className="shrink-0" aria-hidden />
               <span className="flex-1">{it.label}</span>
-              {it.shortcut && <span className="font-mono text-[10px] text-navy/40">{it.shortcut}</span>}
+              {it.shortcut && <span className="font-mono text-[10px] text-navy/80">{it.shortcut}</span>}
             </button>
           ),
         )}

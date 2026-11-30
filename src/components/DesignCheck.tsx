@@ -86,14 +86,14 @@ export default function DesignCheck({
           <button
             onClick={onClose}
             aria-label="Close"
-            className="grid h-7 w-7 place-items-center rounded-full text-navy/40 hover:bg-butter-200 hover:text-navy"
+            className="grid h-7 w-7 place-items-center rounded-full text-navy/80 hover:bg-butter-200 hover:text-navy"
           >
             <X size={16} strokeWidth={2.25} />
           </button>
         </div>
 
         {empty ? (
-          <p className="font-body text-sm text-navy/70">
+          <p className="font-body text-sm text-navy/80">
             Nothing to check yet — draw a shape, add words, or bring in an image first.
           </p>
         ) : ready ? (
@@ -102,7 +102,7 @@ export default function DesignCheck({
             <div className="font-display text-2xl uppercase tracking-wide text-ink-deep">
               Ready to stitch
             </div>
-            <p className="font-body text-sm text-navy/70">
+            <p className="font-body text-sm text-navy/80">
               Every stitch is mapped within safe limits. You&apos;re good to export.
             </p>
             {onExport && (
@@ -137,7 +137,7 @@ export default function DesignCheck({
             >
               <Wand2 size={15} /> Clean up automatically
             </button>
-            <p className="text-center font-body text-[11px] text-navy/50">
+            <p className="text-center font-body text-[11px] text-navy/80">
               These are guidance, not blockers — you can still export.
             </p>
           </div>
@@ -177,7 +177,7 @@ function Stat({ label, value, icon }: { label: string; value: string; icon?: boo
         {icon && <Sparkles size={11} className="text-stamp" aria-hidden />}
         {value}
       </span>
-      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.12em] text-navy/45">
+      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.12em] text-navy/80">
         {label}
       </span>
     </div>

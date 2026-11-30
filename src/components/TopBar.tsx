@@ -387,7 +387,7 @@ export default function TopBar({
       {/* Quiet autosave reassurance — appears only while saving / just-saved. */}
       {saveStatus !== "idle" && (
         <span
-          className="flex shrink-0 items-center gap-1 pl-0.5 pr-1 text-[11px] text-navy/55"
+          className="flex shrink-0 items-center gap-1 pl-0.5 pr-1 text-[11px] text-navy/80"
           aria-live="polite"
           title="Your work auto-saves to this browser"
         >

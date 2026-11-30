@@ -132,7 +132,7 @@ export default function ColorSelect({
           />
         )}
         <span className="min-w-0 flex-1 truncate">{curLabel}</span>
-        <ChevronDown size={14} className="shrink-0 text-ink/50" aria-hidden />
+        <ChevronDown size={14} className="shrink-0 text-ink/80" aria-hidden />
       </button>
 
       {open && (

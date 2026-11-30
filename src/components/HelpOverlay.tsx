@@ -90,7 +90,7 @@ export default function HelpOverlay({ onClose }: { onClose: () => void }) {
         <div className="grid grid-cols-2 gap-x-8 gap-y-4">
           {GROUPS.map((g) => (
             <div key={g.title}>
-              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-navy/70">
+              <div className="mb-1 text-xs font-semibold uppercase tracking-wide text-navy/80">
                 {g.title}
               </div>
               <ul className="flex flex-col gap-1">

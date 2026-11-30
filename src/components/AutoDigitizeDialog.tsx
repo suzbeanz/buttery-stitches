@@ -703,7 +703,7 @@ export default function AutoDigitizeDialog({
                     current
                       ? "border-ink bg-ink text-cream"
                       : reachable
-                        ? "border-ink/40 text-navy/70 hover:border-ink hover:bg-butter-200"
+                        ? "border-ink/40 text-navy/80 hover:border-ink hover:bg-butter-200"
                         : "border-ink/15 text-navy/30"
                   }`}
                 >
@@ -728,13 +728,13 @@ export default function AutoDigitizeDialog({
         {/* Source image beside the LIVE stitch preview. */}
         <div className="mb-3 grid grid-cols-1 gap-3 sm:grid-cols-2">
           <figure className="m-0">
-            <figcaption className="mb-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/50">
+            <figcaption className="mb-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80">
               Your image
             </figcaption>
             <div className="flex h-28 items-center justify-center rounded border border-navy/10 bg-[repeating-conic-gradient(#eee_0_25%,#fff_0_50%)] bg-[length:16px_16px] p-2 sm:h-40">
               {loadFailed ? (
                 // The browser's broken-image glyph explains nothing — name the problem.
-                <span className="flex items-center gap-1.5 text-[12px] text-navy/50">
+                <span className="flex items-center gap-1.5 text-[12px] text-navy/80">
                   <AlertTriangle size={14} className="shrink-0 text-stamp" aria-hidden />
                   Couldn&apos;t read this file
                 </span>
@@ -745,7 +745,7 @@ export default function AutoDigitizeDialog({
             </div>
           </figure>
           <figure className="m-0">
-            <figcaption className="mb-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/50">
+            <figcaption className="mb-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80">
               Traced artwork
             </figcaption>
             <DigitizePreview objects={keptObjects} colorById={colorById} updating={updating} />
@@ -811,7 +811,7 @@ export default function AutoDigitizeDialog({
             what it's sewn onto, and what to optimize for. Small, prefilled and
             skippable; the one-click path never waits on them. */}
         <fieldset className="mb-3 rounded-sm border-2 border-ink/15 bg-butter-50 p-3">
-          <legend className="px-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/50">
+          <legend className="px-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80">
             Your project
           </legend>
 
@@ -830,7 +830,7 @@ export default function AutoDigitizeDialog({
               ))}
             </select>
           </label>
-          <p className="mb-3 text-[11px] text-navy/55">
+          <p className="mb-3 text-[11px] text-navy/80">
             What you&apos;ll stitch onto. Stretchy or textured fabric automatically gets tighter
             rows, more pull compensation and heavier underlay.
           </p>
@@ -855,7 +855,7 @@ export default function AutoDigitizeDialog({
                   onClick={() => setPriority(value)}
                   aria-pressed={priority === value}
                   className={`px-2.5 py-1 font-label text-[11px] font-semibold uppercase tracking-wide transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink ${
-                    priority === value ? "bg-ink text-cream" : "bg-cream text-navy/70 hover:bg-butter-200"
+                    priority === value ? "bg-ink text-cream" : "bg-cream text-navy/80 hover:bg-butter-200"
                   }`}
                 >
                   {label}
@@ -863,7 +863,7 @@ export default function AutoDigitizeDialog({
               ))}
             </div>
           </div>
-          <p className="text-[11px] text-navy/55">
+          <p className="text-[11px] text-navy/80">
             {priority === "lettering"
               ? "Traces fine detail; any words are read for you on the Text step to re-set as clean satin type."
               : priority === "coverage"
@@ -894,7 +894,7 @@ export default function AutoDigitizeDialog({
                     }}
                     aria-pressed={method === value}
                     className={`px-3 py-1 font-label text-[11px] font-semibold uppercase tracking-wide transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink ${
-                      method === value ? "bg-ink text-cream" : "bg-cream text-navy/70 hover:bg-butter-200"
+                      method === value ? "bg-ink text-cream" : "bg-cream text-navy/80 hover:bg-butter-200"
                     }`}
                   >
                     {label}
@@ -902,17 +902,17 @@ export default function AutoDigitizeDialog({
                 ),
               )}
             </div>
-            <p className="mt-1 text-[11px] text-navy/55">
+            <p className="mt-1 text-[11px] text-navy/80">
               {method === "lineart"
                 ? "Outlined cartoon art: every area between the lines fills flat with its own color, and the dark linework sews last on top."
                 : method === "fur"
                   ? "Layered fur: shades sew dark to light, each lock fills along its own flow, and neighboring shades tuck under each other — the soft-shaded animal look, no outlines."
                   : "Flattens the image to solid color regions and stitches each one."}
               {method === "lineart" && lineArt?.isLineArt && !userSetMethod && (
-                <span className="text-navy/45"> Looks like outlined line art, so we picked this for you.</span>
+                <span className="text-navy/80"> Looks like outlined line art, so we picked this for you.</span>
               )}
               {method === "fur" && furDetect?.isFurArt && !userSetMethod && (
-                <span className="text-navy/45"> Looks like soft-shaded fur art, so we picked this for you.</span>
+                <span className="text-navy/80"> Looks like soft-shaded fur art, so we picked this for you.</span>
               )}
             </p>
 
@@ -931,14 +931,14 @@ export default function AutoDigitizeDialog({
                       onClick={() => setLook(value)}
                       aria-pressed={look === value}
                       className={`px-3 py-1 font-label text-[11px] font-semibold uppercase tracking-wide transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink ${
-                        look === value ? "bg-ink text-cream" : "bg-cream text-navy/70 hover:bg-butter-200"
+                        look === value ? "bg-ink text-cream" : "bg-cream text-navy/80 hover:bg-butter-200"
                       }`}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
-                <p className="mt-1 text-[11px] text-navy/55">
+                <p className="mt-1 text-[11px] text-navy/80">
                   {look === "sketch"
                     ? "Open pencil-stroke rows, like hand-drawn shading — the fabric shows through. Small details stay solid. The preview shows flat color; Stitch view shows the open rows."
                     : "Flat color like a patch — every area fills fully."}
@@ -961,14 +961,14 @@ export default function AutoDigitizeDialog({
                       onClick={() => setFurOverlap(value)}
                       aria-pressed={furOverlap === value}
                       className={`px-3 py-1 font-label text-[11px] font-semibold uppercase tracking-wide transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink ${
-                        furOverlap === value ? "bg-ink text-cream" : "bg-cream text-navy/70 hover:bg-butter-200"
+                        furOverlap === value ? "bg-ink text-cream" : "bg-cream text-navy/80 hover:bg-butter-200"
                       }`}
                     >
                       {label}
                     </button>
                   ))}
                 </div>
-                <p className="mt-1 text-[11px] text-navy/55">
+                <p className="mt-1 text-[11px] text-navy/80">
                   How far each darker shade tucks under the next — Deep hides seams on loose knits,
                   Subtle keeps thin locks light.
                 </p>
@@ -981,7 +981,7 @@ export default function AutoDigitizeDialog({
             reads calm and "ready to apply" at a glance. */}
         {(
         <fieldset className="mb-4 rounded-sm border-2 border-ink/15 bg-butter-50 p-3">
-          <legend className="px-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/50">
+          <legend className="px-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80">
             Basics
           </legend>
 
@@ -1002,12 +1002,12 @@ export default function AutoDigitizeDialog({
               background isn't stitched, near-duplicate shades merge). Say what
               the design actually uses so the count never contradicts the list. */}
           {result && result.colors.length !== numColors && (
-            <p className="mb-1 text-right text-[11px] font-semibold text-navy/70" data-found-colors={result.colors.length}>
+            <p className="mb-1 text-right text-[11px] font-semibold text-navy/80" data-found-colors={result.colors.length}>
               Uses {result.colors.length} thread {result.colors.length === 1 ? "color" : "colors"}
               {result.colors.length < numColors ? " — this art has no more distinct shades" : ""}
             </p>
           )}
-          <p className="mb-3 text-[11px] text-navy/55">
+          <p className="mb-3 text-[11px] text-navy/80">
             More colors catch finer detail and thin parts (and add thread changes); fewer keep it bold
             and simple. Logos look best at 3–5; try 6–8 for detailed multi-shade artwork. The preview updates as you change this.
           </p>
@@ -1025,7 +1025,7 @@ export default function AutoDigitizeDialog({
                   }}
                   aria-pressed={detail === value}
                   className={`px-3 py-1 font-label text-[11px] font-semibold uppercase tracking-wide transition focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ink ${
-                    detail === value ? "bg-ink text-cream" : "bg-cream text-navy/70 hover:bg-butter-200"
+                    detail === value ? "bg-ink text-cream" : "bg-cream text-navy/80 hover:bg-butter-200"
                   }`}
                 >
                   {label}
@@ -1033,7 +1033,7 @@ export default function AutoDigitizeDialog({
               ))}
             </div>
           </div>
-          <p className="mb-3 text-[11px] text-navy/55">
+          <p className="mb-3 text-[11px] text-navy/80">
             Smoother keeps it bold and drops tiny stray pieces; Detailed catches fine lines and small
             features (more stitches and thread stops). The preview updates as you change this.
           </p>
@@ -1042,7 +1042,7 @@ export default function AutoDigitizeDialog({
             <input type="checkbox" checked={removeBackground} onChange={(e) => setRemoveBackground(e.target.checked)} className="accent-ink" />
             Remove background
           </label>
-          <p className="mb-2 ml-6 text-[11px] text-navy/55">
+          <p className="mb-2 ml-6 text-[11px] text-navy/80">
             Turns the flat backdrop transparent so only the subject is stitched.
           </p>
 
@@ -1055,7 +1055,7 @@ export default function AutoDigitizeDialog({
             every choice reflects into. */}
         {step > 0 && (
           <figure className="m-0 mb-3">
-            <figcaption className="mb-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/50">
+            <figcaption className="mb-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80">
               Traced artwork
             </figcaption>
             <DigitizePreview objects={keptObjects} colorById={colorById} updating={updating} />
@@ -1066,12 +1066,12 @@ export default function AutoDigitizeDialog({
             re-set in crisp satin, the professional move OCR can't do. */}
         {step === 2 && textClusters.length > 0 && (
           <fieldset className="mb-4 rounded-sm border-2 border-ink/15 bg-butter-50 p-3">
-            <p className="mb-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/50">
+            <p className="mb-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80">
               {ocrStatus === "read"
                 ? "Text found — check the words for crisp lettering"
                 : "Text found — type what it says for crisp lettering"}
             </p>
-            <p className="mb-2 text-[11px] text-navy/55" aria-live="polite">
+            <p className="mb-2 text-[11px] text-navy/80" aria-live="polite">
               {ocrStatus === "reading" ? (
                 <>Reading the {textClusters.length === 1 ? "text" : `${textClusters.length} text areas`}…</>
               ) : ocrStatus === "read" ? (
@@ -1093,19 +1093,19 @@ export default function AutoDigitizeDialog({
               <button
                 type="button"
                 onClick={() => setTextKeepShapes(false)}
-                className={`flex-1 rounded-[2px] px-2 py-1 font-label uppercase tracking-wide ${!textKeepShapes ? "bg-ink text-cream" : "text-navy/60"}`}
+                className={`flex-1 rounded-[2px] px-2 py-1 font-label uppercase tracking-wide ${!textKeepShapes ? "bg-ink text-cream" : "text-navy/80"}`}
               >
                 Clean font
               </button>
               <button
                 type="button"
                 onClick={() => setTextKeepShapes(true)}
-                className={`flex-1 rounded-[2px] px-2 py-1 font-label uppercase tracking-wide ${textKeepShapes ? "bg-ink text-cream" : "text-navy/60"}`}
+                className={`flex-1 rounded-[2px] px-2 py-1 font-label uppercase tracking-wide ${textKeepShapes ? "bg-ink text-cream" : "text-navy/80"}`}
               >
                 Keep original letters
               </button>
             </div>
-            <p className="mb-2 text-[11px] text-navy/45">
+            <p className="mb-2 text-[11px] text-navy/80">
               {textKeepShapes
                 ? "Keeps the logo's exact letterforms and lays clean satin down each stroke — the original type, sewn crisply."
                 : "Re-sets the words in a clean satin font. Sharpest, but swaps the original typeface for ours."}
@@ -1149,7 +1149,7 @@ export default function AutoDigitizeDialog({
         {/* Color list — tap to keep or skip; the preview updates instantly. */}
         {step === 1 && result && result.colors.length > 0 && (
           <div className="mb-4 rounded-sm border-2 border-ink/15 bg-butter-50 p-3">
-            <p className="mb-1.5 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/50">
+            <p className="mb-1.5 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80">
               Colors found — recolor or rename a shade, or skip a stray one
             </p>
             <div className="flex flex-col gap-1">
@@ -1161,7 +1161,7 @@ export default function AutoDigitizeDialog({
                   <div
                     key={c.id}
                     className={`flex flex-wrap items-center gap-x-2 gap-y-1 rounded-sm border-2 px-2 py-1.5 text-sm transition ${
-                      kept ? "border-ink bg-butter-200 text-navy" : "border-ink/20 bg-cream text-navy/45"
+                      kept ? "border-ink bg-butter-200 text-navy" : "border-ink/20 bg-cream text-navy/80"
                     }`}
                   >
                     {/* recolor: native picker styled as the swatch */}
@@ -1185,7 +1185,7 @@ export default function AutoDigitizeDialog({
                       aria-label={`Rename ${c.name ?? rgbStr}`}
                       className="min-w-0 flex-1 basis-24 truncate rounded-sm bg-transparent px-1 py-0.5 outline-none focus:bg-cream focus:ring-1 focus:ring-ink/40"
                     />
-                    <span className="tabular-nums text-[11px] text-navy/50">
+                    <span className="tabular-nums text-[11px] text-navy/80">
                       {regions} region{regions === 1 ? "" : "s"}
                     </span>
                     {/* per-color stitch style (advanced): auto / satin / outline */}
@@ -1210,9 +1210,9 @@ export default function AutoDigitizeDialog({
                       className="flex shrink-0 items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
                     >
                       {kept ? (
-                        <Eye size={15} className="text-navy/60" aria-hidden />
+                        <Eye size={15} className="text-navy/80" aria-hidden />
                       ) : (
-                        <EyeOff size={15} className="text-navy/40" aria-hidden />
+                        <EyeOff size={15} className="text-navy/80" aria-hidden />
                       )}
                       <span className="w-8 font-label text-[10px] font-semibold uppercase tracking-wide">
                         {kept ? "Keep" : "Skip"}
@@ -1232,7 +1232,7 @@ export default function AutoDigitizeDialog({
                 <div
                   key={o.id}
                   className={`mt-1.5 flex flex-wrap items-center gap-x-2 gap-y-1 rounded-sm border-2 px-2 py-1.5 text-sm transition ${
-                    excluded ? "border-ink/25 bg-cream text-navy/60" : "border-ink bg-butter-200 text-navy"
+                    excluded ? "border-ink/25 bg-cream text-navy/80" : "border-ink bg-butter-200 text-navy"
                   }`}
                 >
                   <AlertTriangle size={15} className="shrink-0 text-stamp" aria-hidden />
@@ -1254,9 +1254,9 @@ export default function AutoDigitizeDialog({
                     className="flex shrink-0 items-center gap-1 rounded-sm focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
                   >
                     {excluded ? (
-                      <EyeOff size={15} className="text-navy/40" aria-hidden />
+                      <EyeOff size={15} className="text-navy/80" aria-hidden />
                     ) : (
-                      <Eye size={15} className="text-navy/60" aria-hidden />
+                      <Eye size={15} className="text-navy/80" aria-hidden />
                     )}
                     <span className="w-8 font-label text-[10px] font-semibold uppercase tracking-wide">
                       {excluded ? "Skip" : "Keep"}
@@ -1271,7 +1271,7 @@ export default function AutoDigitizeDialog({
             <button
               onClick={() => setAdvanced((v) => !v)}
               aria-expanded={advanced}
-              className="mt-2 flex items-center gap-1 rounded-sm font-label text-[10px] font-semibold uppercase tracking-wide text-navy/60 transition hover:text-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+              className="mt-2 flex items-center gap-1 rounded-sm font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80 transition hover:text-navy focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
             >
               <ChevronDown size={13} className={`transition-transform ${advanced ? "rotate-180" : ""}`} aria-hidden />
               Advanced options
@@ -1282,14 +1282,14 @@ export default function AutoDigitizeDialog({
                 {result.colors.length > 1 && (
                   <button
                     onClick={mergeSimilar}
-                    className="rounded-sm border-2 border-ink/40 px-2.5 py-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/70 transition hover:border-ink hover:bg-butter-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                    className="rounded-sm border-2 border-ink/40 px-2.5 py-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80 transition hover:border-ink hover:bg-butter-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
                   >
                     Merge similar shades
                   </button>
                 )}
                 <button
                   onClick={matchToThreads}
-                  className="rounded-sm border-2 border-ink/40 px-2.5 py-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/70 transition hover:border-ink hover:bg-butter-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
+                  className="rounded-sm border-2 border-ink/40 px-2.5 py-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80 transition hover:border-ink hover:bg-butter-200 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ink"
                 >
                   Match to thread colors
                 </button>
@@ -1299,7 +1299,7 @@ export default function AutoDigitizeDialog({
         )}
 
         {step === lastStep && (
-          <p className="mb-3 text-[12px] text-navy/60">
+          <p className="mb-3 text-[12px] text-navy/80">
             This adds EDITABLE ARTWORK — reshape, recolor or delete any piece in the studio,
             then use Clean up and Stitch view when you&apos;re ready to make stitches.
             {hasExistingWork && " It replaces your current design (undo with ⌘/Ctrl+Z)."}
@@ -1528,7 +1528,7 @@ function DigitizePreview({
       {box ? (
         <canvas ref={canvasRef} className="h-full w-full" />
       ) : (
-        !updating && <span className="text-[12px] text-navy/40">Nothing to preview</span>
+        !updating && <span className="text-[12px] text-navy/80">Nothing to preview</span>
       )}
       {updating && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-1.5 bg-white/70" aria-live="polite">

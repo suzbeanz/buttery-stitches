@@ -140,13 +140,13 @@ export default function RetypeTextDialog({ onClose }: { onClose: () => void }) {
         <h2 className="mb-1 flex items-center gap-2 font-label text-lg font-semibold uppercase tracking-[0.08em] text-navy">
           <Type size={18} /> Re-set as text
         </h2>
-        <p className="mb-4 font-body text-[13px] leading-snug text-navy/75">
+        <p className="mb-4 font-body text-[13px] leading-snug text-navy/80">
           Replace the selected traced lettering with clean type, fitted to the same
           spot. Traced letters sew ragged — real fonts sew crisp.
         </p>
 
         <label className="mb-3 block">
-          <span className="mb-1 block font-label text-xs font-semibold uppercase tracking-wide text-navy/70">
+          <span className="mb-1 block font-label text-xs font-semibold uppercase tracking-wide text-navy/80">
             The words
           </span>
           <input
@@ -160,7 +160,7 @@ export default function RetypeTextDialog({ onClose }: { onClose: () => void }) {
 
         <div className="mb-3 grid grid-cols-2 gap-3">
           <label className="block">
-            <span className="mb-1 block font-label text-xs font-semibold uppercase tracking-wide text-navy/70">
+            <span className="mb-1 block font-label text-xs font-semibold uppercase tracking-wide text-navy/80">
               Font
             </span>
             <select
@@ -185,7 +185,7 @@ export default function RetypeTextDialog({ onClose }: { onClose: () => void }) {
             </select>
           </label>
           <label className="block">
-            <span className="mb-1 block font-label text-xs font-semibold uppercase tracking-wide text-navy/70">
+            <span className="mb-1 block font-label text-xs font-semibold uppercase tracking-wide text-navy/80">
               Weight
             </span>
             <select

@@ -73,7 +73,7 @@ export default function Home({ onStart }: { onStart: () => void }) {
             <GithubGlyph /> View on GitHub
           </PressButton>
         </div>
-        <p className="mt-3 text-center font-mono text-[11px] uppercase tracking-[0.14em] text-char/60">
+        <p className="mt-3 text-center font-mono text-[11px] uppercase tracking-[0.14em] text-char/80">
           Free · No sign-up · Stays on your machine
         </p>
       </div>
@@ -184,7 +184,7 @@ export default function Home({ onStart }: { onStart: () => void }) {
         <div className="font-display text-4xl uppercase leading-none tracking-wide text-ink-deep sm:text-6xl">
           Net Weight Free.99
         </div>
-        <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-char/60">
+        <p className="font-mono text-[11px] uppercase tracking-[0.3em] text-char/80">
           Churned Fresh In Your Browser
         </p>
       </div>

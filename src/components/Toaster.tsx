@@ -40,7 +40,7 @@ export default function Toaster() {
             <button
               onClick={() => dismiss(t.id)}
               aria-label="Dismiss"
-              className="-mr-1 shrink-0 rounded p-0.5 text-char/45 hover:text-char"
+              className="-mr-1 shrink-0 rounded p-0.5 text-char/80 hover:text-char"
             >
               <X size={14} />
             </button>

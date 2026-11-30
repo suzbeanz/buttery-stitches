@@ -134,7 +134,7 @@ export default function LayerPanel() {
           <button
             onClick={() => setLayersOpen(false)}
             aria-label="Close layers"
-            className="tap-target -my-1.5 grid h-8 w-8 place-items-center rounded text-navy/60 hover:bg-butter-200 hover:text-ink xl:hidden"
+            className="tap-target -my-1.5 grid h-8 w-8 place-items-center rounded text-navy/80 hover:bg-butter-200 hover:text-ink xl:hidden"
           >
             <X size={15} />
           </button>
@@ -202,7 +202,7 @@ export default function LayerPanel() {
                 />
                 {(() => {
                   const Icon = TYPE_ICON[o.type];
-                  return <Icon size={13} className="shrink-0 text-navy/60" aria-hidden />;
+                  return <Icon size={13} className="shrink-0 text-navy/80" aria-hidden />;
                 })()}
                 {editingId === o.id ? (
                   <input
@@ -233,7 +233,7 @@ export default function LayerPanel() {
                   data-tip={o.visible ? "Hide" : "Show"}
                   aria-label={o.visible ? "Hide" : "Show"}
                   onClick={() => updateObject(o.id, { visible: !o.visible })}
-                  className="tap-target grid h-8 w-8 shrink-0 place-items-center rounded text-navy/70 hover:bg-butter-300/60 hover:text-navy"
+                  className="tap-target grid h-8 w-8 shrink-0 place-items-center rounded text-navy/80 hover:bg-butter-300/60 hover:text-navy"
                 >
                   {o.visible ? <Eye size={15} /> : <EyeOff size={15} />}
                 </button>
@@ -258,7 +258,7 @@ export default function LayerPanel() {
                     data-tip="Rename"
                     aria-label="Rename"
                     onClick={() => startRename(o.id, o.name)}
-                    className="tap-target grid h-8 w-6 place-items-center rounded text-navy/55 hover:bg-butter-300/60 hover:text-navy"
+                    className="tap-target grid h-8 w-6 place-items-center rounded text-navy/80 hover:bg-butter-300/60 hover:text-navy"
                   >
                     <Pencil size={14} />
                   </button>
@@ -267,7 +267,7 @@ export default function LayerPanel() {
                     aria-label="Move up"
                     disabled={index === 0}
                     onClick={() => moveOrder([o.id], "earlier")}
-                    className="tap-target grid h-8 w-6 place-items-center rounded text-navy/55 hover:bg-butter-300/60 hover:text-navy disabled:opacity-40 disabled:hover:bg-transparent"
+                    className="tap-target grid h-8 w-6 place-items-center rounded text-navy/80 hover:bg-butter-300/60 hover:text-navy disabled:opacity-40 disabled:hover:bg-transparent"
                   >
                     <ChevronUp size={15} />
                   </button>
@@ -276,7 +276,7 @@ export default function LayerPanel() {
                     aria-label="Move down"
                     disabled={index === objects.length - 1}
                     onClick={() => moveOrder([o.id], "later")}
-                    className="tap-target grid h-8 w-6 place-items-center rounded text-navy/55 hover:bg-butter-300/60 hover:text-navy disabled:opacity-40 disabled:hover:bg-transparent"
+                    className="tap-target grid h-8 w-6 place-items-center rounded text-navy/80 hover:bg-butter-300/60 hover:text-navy disabled:opacity-40 disabled:hover:bg-transparent"
                   >
                     <ChevronDown size={15} />
                   </button>
@@ -284,7 +284,7 @@ export default function LayerPanel() {
                     data-tip="Delete"
                     aria-label="Delete"
                     onClick={() => removeObjects([o.id])}
-                    className="tap-target grid h-8 w-8 place-items-center rounded text-ink/45 hover:bg-stamp/10 hover:text-stamp"
+                    className="tap-target grid h-8 w-8 place-items-center rounded text-ink/80 hover:bg-stamp/10 hover:text-stamp"
                   >
                     <Trash2 size={15} />
                   </button>

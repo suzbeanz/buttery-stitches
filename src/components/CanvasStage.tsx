@@ -1857,7 +1857,7 @@ export default function CanvasStage() {
             <button
               onClick={() => setStartDismissed(true)}
               aria-label="Close"
-              className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full text-navy/40 hover:bg-butter-200 hover:text-navy"
+              className="absolute right-2 top-2 grid h-7 w-7 place-items-center rounded-full text-navy/80 hover:bg-butter-200 hover:text-navy"
             >
               <X size={16} strokeWidth={2.25} />
             </button>

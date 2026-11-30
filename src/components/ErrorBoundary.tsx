@@ -38,11 +38,11 @@ export default class ErrorBoundary extends Component<Props, State> {
         <h1 className="font-label uppercase tracking-[0.08em] text-2xl font-semibold">
           Something hiccuped
         </h1>
-        <p className="max-w-md text-sm text-navy/70">
+        <p className="max-w-md text-sm text-navy/80">
           The app ran into a problem, but your design is safe in memory. Reload to
           pick up where you left off.
         </p>
-        <pre className="max-w-md overflow-auto rounded-sm border-2 border-ink/15 bg-butter-50 p-3 text-left text-xs text-navy/60">
+        <pre className="max-w-md overflow-auto rounded-sm border-2 border-ink/15 bg-butter-50 p-3 text-left text-xs text-navy/80">
           {error.message}
         </pre>
         <div className="flex flex-wrap items-center justify-center gap-2">

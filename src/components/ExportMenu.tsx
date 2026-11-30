@@ -159,6 +159,7 @@ export default function ExportMenu({
         data-tip="Export a machine file (PES, DST…)"
         aria-label="Export a machine file"
         aria-expanded={open}
+        aria-haspopup="dialog"
         // min-w mirrors the top bar's BarButton floor: 36px below sm so all nine
         // controls fit a 344px screen on one row, 40px from sm up.
         className="tap-target flex h-9 min-w-9 shrink-0 items-center justify-center gap-1.5 rounded-sm border-2 border-butter-200/70 px-1.5 font-label text-xs font-semibold uppercase tracking-[0.08em] text-butter-100 hover:bg-butter-200/15 deck:min-w-10 deck:px-2.5"
@@ -173,7 +174,11 @@ export default function ExportMenu({
               close via the toggle button or Escape (above). */}
           <div aria-hidden className="fixed inset-0 z-10" onClick={() => setOpen(false)} />
           <div
-            role="menu"
+            // A panel of form controls (a select, format buttons) — a
+            // dialog, not a role=menu (which may only hold menuitems and
+            // promises arrow-key navigation).
+            role="dialog"
+            aria-modal="false"
             aria-label="Export options"
             // On a phone the bar's export button sits near the right edge, so a
             // left-anchored popover ran off-screen (the DST/JEF/VP3 column was
@@ -182,12 +187,12 @@ export default function ExportMenu({
             className="anim-press-in fixed inset-x-2 top-14 z-20 mx-auto max-h-[78dvh] w-auto max-w-sm overflow-y-auto rounded-sm border-[2.5px] border-ink bg-cream p-2.5 text-char shadow-press sm:absolute sm:inset-x-auto sm:left-0 sm:top-auto sm:mx-0 sm:mt-1 sm:max-h-[70vh] sm:w-72 sm:max-w-[90vw]"
           >
           {empty ? (
-            <p className="px-1 py-2 font-body text-[12px] text-char/60">
+            <p className="px-1 py-2 font-body text-[12px] text-char/80">
               Nothing to export yet — draw or import a design first.
             </p>
           ) : (
             <>
-              <div className="flex items-center justify-between px-1 pb-2 font-mono text-[11px] text-char/70">
+              <div className="flex items-center justify-between px-1 pb-2 font-mono text-[11px] text-char/80">
                 <span>{stitches.toLocaleString()} stitches</span>
                 <span>
                   {colorCount} color{colorCount === 1 ? "" : "s"}
@@ -231,7 +236,7 @@ export default function ExportMenu({
                     className="tap-target flex flex-col items-center rounded-sm border-2 border-ink bg-cream px-1 py-1.5 shadow-press-sm transition-transform hover:bg-ink hover:text-cream active:translate-y-[2px] active:shadow-none disabled:opacity-40 group"
                   >
                     <span className="font-label text-xs font-semibold uppercase tracking-wide text-ink group-hover:text-cream">{f}</span>
-                    <span className="font-body text-[9px] leading-tight text-char/55 group-hover:text-cream/70">{FORMAT_BRAND[f]}</span>
+                    <span className="font-body text-[9px] leading-tight text-char/80 group-hover:text-cream">{FORMAT_BRAND[f]}</span>
                   </button>
                 ))}
               </div>
@@ -244,9 +249,9 @@ export default function ExportMenu({
                 All formats (.zip)
               </button>
 
-              <p className="mt-2.5 px-1 font-body text-[10px] text-char/70">
+              <p className="mt-2.5 px-1 font-body text-[10px] text-char/80">
                 The first export takes a few seconds to get ready, then it's instant.
-                <span className="float-right text-char/40">build {buildTag()}</span>
+                <span className="float-right text-char/80">build {buildTag()}</span>
               </p>
             </>
           )}

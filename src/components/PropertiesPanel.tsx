@@ -115,7 +115,7 @@ export default function PropertiesPanel() {
         <button
           onClick={() => setPropertiesOpen(false)}
           aria-label="Close properties"
-          className="tap-target -my-1.5 ml-auto grid h-8 w-8 place-items-center rounded text-navy/60 hover:bg-butter-200 hover:text-ink xl:hidden"
+          className="tap-target -my-1.5 ml-auto grid h-8 w-8 place-items-center rounded text-navy/80 hover:bg-butter-200 hover:text-ink xl:hidden"
         >
           <X size={15} />
         </button>
@@ -408,7 +408,7 @@ function ArrangeSection() {
 
       {bounds && (
         <>
-          <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">
+          <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">
             Position &amp; size (mm)
           </span>
           <div className="grid grid-cols-2 gap-1.5">
@@ -420,7 +420,7 @@ function ArrangeSection() {
         </>
       )}
 
-      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">
+      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">
         {n >= 2 ? "Align selection" : "Align in hoop"}
       </span>
       <div className="flex gap-1">
@@ -432,8 +432,8 @@ function ArrangeSection() {
         <ArrangeBtn label="Align bottom" onClick={() => align("bottom")}><AlignEndHorizontal size={15} /></ArrangeBtn>
       </div>
 
-      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">
-        Distribute {n < 3 && <span className="normal-case tracking-normal text-ink/40">(needs 3+)</span>}
+      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">
+        Distribute {n < 3 && <span className="normal-case tracking-normal text-ink/80">(needs 3+)</span>}
       </span>
       <div className="flex gap-1">
         <ArrangeBtn label="Distribute horizontally" disabled={n < 3} onClick={() => distribute("h")}>
@@ -444,7 +444,7 @@ function ArrangeSection() {
         </ArrangeBtn>
       </div>
 
-      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">
+      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">
         Order
       </span>
       <div className="flex gap-1">
@@ -454,7 +454,7 @@ function ArrangeSection() {
         <ArrangeBtn label="Bring to front (stitch last)" onClick={() => moveOrder(selectedIds, "last")}><BringToFront size={15} /></ArrangeBtn>
       </div>
 
-      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">
+      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">
         Group
       </span>
       <div className="flex gap-1">
@@ -466,7 +466,7 @@ function ArrangeSection() {
         </ArrangeBtn>
       </div>
 
-      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">
+      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">
         Regions
       </span>
       <div className="flex gap-1">
@@ -785,7 +785,7 @@ function ObjectProperties({
               <button
                 type="button"
                 onClick={() => onParam({ directionDeg: null, flowPath: null })}
-                className="rounded-sm border border-ink/20 px-2 py-0.5 font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-navy/70 hover:bg-butter-200/60 hover:text-ink"
+                className="rounded-sm border border-ink/20 px-2 py-0.5 font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-navy/80 hover:bg-butter-200/60 hover:text-ink"
               >
                 Auto
               </button>
@@ -859,7 +859,7 @@ function ObjectProperties({
             />
             Underlay
           </span>
-          <span className="pl-6 font-body text-[10px] leading-snug text-navy/50">
+          <span className="pl-6 font-body text-[10px] leading-snug text-navy/80">
             A hidden first pass that steadies the fabric so the top stitches lie smooth. Keep it on.
           </span>
         </label>
@@ -1089,7 +1089,7 @@ function ThreadColors() {
                 className={`tap-target rounded-sm px-1.5 py-0.5 font-label text-[10px] font-semibold uppercase tracking-wide ${
                   activeColorId === c.id
                     ? "bg-ink text-cream"
-                    : "text-ink/60 hover:bg-butter-300/60"
+                    : "text-ink/80 hover:bg-butter-300/60"
                 }`}
               >
                 {activeColorId === c.id ? "Active" : "Use"}
@@ -1130,7 +1130,7 @@ function ThreadColors() {
                     className={`tap-target grid h-6 w-6 shrink-0 place-items-center rounded-sm disabled:opacity-40 disabled:hover:bg-transparent ${
                       pending
                         ? "bg-stamp/15 text-stamp"
-                        : "text-ink/45 hover:bg-stamp/10 hover:text-stamp disabled:hover:text-ink/45"
+                        : "text-ink/80 hover:bg-stamp/10 hover:text-stamp disabled:hover:text-ink/45"
                     }`}
                   >
                     {pending ? <Check size={13} /> : <Trash2 size={13} />}
@@ -1202,9 +1202,9 @@ function Field({
 }) {
   return (
     <label className="flex flex-col gap-1">
-      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">{label}</span>
+      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">{label}</span>
       {children}
-      {hint && <span className="font-body text-[10px] leading-snug text-navy/50">{hint}</span>}
+      {hint && <span className="font-body text-[10px] leading-snug text-navy/80">{hint}</span>}
     </label>
   );
 }
@@ -1221,7 +1221,7 @@ function Disclosure({ title, children }: { title: string; children: React.ReactN
         type="button"
         onClick={() => setOpen((v) => !v)}
         aria-expanded={open}
-        className="flex items-center gap-1 font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60 hover:text-ink"
+        className="flex items-center gap-1 font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80 hover:text-ink"
       >
         <ChevronDown size={13} className={`transition-transform ${open ? "" : "-rotate-90"}`} />
         {title}

@@ -232,7 +232,7 @@ export default function ReviewBar() {
             style={{ backgroundColor: color ? `rgb(${color.rgb.join(",")})` : "#888" }}
           />
           <span className="max-w-[10rem] truncate">{current.name}</span>
-          <span className="hidden text-navy/50 sm:inline">· {detectedLabel(current)}</span>
+          <span className="hidden text-navy/80 sm:inline">· {detectedLabel(current)}</span>
         </span>
 
         {/* Keep / skip — skip reuses the visible flag (excluded from stitchout). */}
@@ -338,7 +338,7 @@ export default function ReviewBar() {
           // Edge button: end-anchor the (always-present, transparent) tooltip
           // box so it can't widen the shell's scrollable area on a phone.
           data-tip-align="end"
-          className="tap-target grid h-7 w-7 place-items-center rounded-sm text-navy/60 hover:bg-butter-200 hover:text-ink"
+          className="tap-target grid h-7 w-7 place-items-center rounded-sm text-navy/80 hover:bg-butter-200 hover:text-ink"
         >
           <X size={15} />
         </button>
@@ -354,7 +354,7 @@ export default function ReviewBar() {
         >
           {styleable && (
             <label className="flex min-w-0 items-center gap-1.5 text-xs text-navy">
-              <span className="font-label text-[10px] font-semibold uppercase tracking-wide text-navy/60">
+              <span className="font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80">
                 Style
               </span>
               {/* Width-capped: the 16px coarse-pointer font would otherwise
@@ -427,7 +427,7 @@ function MiniStepper({
 }) {
   return (
     <span className="flex items-center gap-1 text-xs text-navy">
-      <span className="font-label text-[10px] font-semibold uppercase tracking-wide text-navy/60">
+      <span className="font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80">
         {label}
       </span>
       <button

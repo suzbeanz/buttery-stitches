@@ -183,7 +183,7 @@ export default function StrokeEditorDialog({
         <h2 className="mb-1 flex items-center gap-2 font-label text-lg font-semibold uppercase tracking-[0.08em] text-navy">
           <PenLine size={18} /> Edit satin strokes
         </h2>
-        <p className="mb-3 font-body text-[13px] leading-snug text-navy/75">
+        <p className="mb-3 font-body text-[13px] leading-snug text-navy/80">
           Each red line is one satin stroke — drag its points to steer the stitching,
           draw new strokes, or delete bad ones. Strokes only need to run roughly down
           the middle; the stitches snap to the real outline.
@@ -288,7 +288,7 @@ export default function StrokeEditorDialog({
           }}
         />
         {mode === "draw" && (
-          <p className="mt-1 font-body text-xs text-navy/60">
+          <p className="mt-1 font-body text-xs text-navy/80">
             Click to place points along the middle of a stroke; double-click to finish it.
           </p>
         )}

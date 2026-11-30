@@ -131,7 +131,7 @@ export default function DesignPanel() {
 
       {/* Hoop */}
       <label className="flex flex-col gap-1">
-        <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">Hoop</span>
+        <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">Hoop</span>
         <div className="flex items-center gap-1.5">
           <select
             value={presetIndex === -1 ? "custom" : presetIndex}
@@ -224,7 +224,7 @@ export default function DesignPanel() {
               onCommit={(v) => onHeight(fromDisp(v))}
             />
           </div>
-          <label className="flex items-center gap-2 text-xs text-navy/70">
+          <label className="flex items-center gap-2 text-xs text-navy/80">
             <input
               type="checkbox"
               checked={lock}
@@ -247,7 +247,7 @@ export default function DesignPanel() {
               >
                 Split for hoop ({hoopTiles.length} hoopings)
               </button>
-              <p className="font-body text-[10px] leading-snug text-navy/50">
+              <p className="font-body text-[10px] leading-snug text-navy/80">
                 Too big for one hooping? Download one file per hooping, with
                 alignment crosses to line up each re-hooping. Objects are kept
                 whole, not cut.
@@ -256,7 +256,7 @@ export default function DesignPanel() {
           )}
         </>
       ) : (
-        <p className="text-xs text-navy/70">Add a design to set its size.</p>
+        <p className="text-xs text-navy/80">Add a design to set its size.</p>
       )}
 
       {/* Warnings — clickable when we can point at the object at fault, so the user
@@ -335,7 +335,7 @@ function ThreadsSection() {
 
   return (
     <div className="flex flex-col gap-2 border-t border-navy/15 pt-3">
-      <div className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">
+      <div className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">
         Threads ({colors.length})
       </div>
       <ul className="flex flex-col gap-1">
@@ -347,7 +347,7 @@ function ThreadsSection() {
             />
             <span className="truncate">
               {c.name ?? `rgb(${c.rgb.join(",")})`}
-              {c.code && <span className="text-navy/45"> · {c.code}</span>}
+              {c.code && <span className="text-navy/80"> · {c.code}</span>}
             </span>
           </li>
         ))}
@@ -396,7 +396,7 @@ function ThreadsSection() {
           </button>
         )}
       </div>
-      <p className="font-body text-[10px] leading-snug text-navy/50">
+      <p className="font-body text-[10px] leading-snug text-navy/80">
         Have your brand&apos;s chart (Madeira, Isacord…)? Import it as{" "}
         <span className="font-mono">code, name, #hex</span> lines and matching uses real
         order codes.
@@ -461,7 +461,7 @@ function FabricTypePicker() {
   const updateProject = useProjectStore((s) => s.updateProject);
   return (
     <label className="flex flex-col gap-1">
-      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">Fabric type</span>
+      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">Fabric type</span>
       <select
         value={fabric}
         onChange={(e) => updateProject({ fabric: e.target.value as FabricType })}
@@ -490,7 +490,7 @@ function ThreadWeightPicker() {
   const updateProject = useProjectStore((s) => s.updateProject);
   return (
     <label className="flex flex-col gap-1">
-      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">Thread weight</span>
+      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">Thread weight</span>
       <select
         value={weight}
         onChange={(e) => updateProject({ threadWeight: Number(e.target.value) as ThreadWeight })}
@@ -511,7 +511,7 @@ function FabricPicker() {
   const setFabricColor = useEditorStore((s) => s.setFabricColor);
   return (
     <div className="flex flex-col gap-1">
-      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">Fabric (hoop background)</span>
+      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">Fabric (hoop background)</span>
       <div className="flex flex-wrap items-center gap-1.5">
         {FABRIC_SWATCHES.map((c) => (
           <button
@@ -574,7 +574,7 @@ function LabeledNumber({
 
   return (
     <label className="flex min-w-0 flex-1 flex-col gap-1">
-      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/60">{label}</span>
+      <span className="font-label text-[10px] font-semibold uppercase tracking-[0.1em] text-ink/80">{label}</span>
       <input
         type="number"
         inputMode="decimal"

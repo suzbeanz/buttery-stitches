@@ -344,7 +344,7 @@ export default function TextDialog({
         </h2>
 
         <label className="mb-3 block text-sm text-navy">
-          <div className="mb-1">Text <span className="text-navy/50">(Enter for a new line)</span></div>
+          <div className="mb-1">Text <span className="text-navy/80">(Enter for a new line)</span></div>
           <textarea
             value={text}
             autoFocus
@@ -394,7 +394,7 @@ export default function TextDialog({
               Remove
             </button>
           )}
-          <span className="font-body text-[10px] leading-tight text-navy/50">
+          <span className="font-body text-[10px] leading-tight text-navy/80">
             Bold, even-stroke faces embroider best.
           </span>
           <input
@@ -481,7 +481,7 @@ export default function TextDialog({
           <label className="mb-3 block text-sm text-navy">
             <div className="mb-1 flex justify-between">
               <span>Circle radius</span>
-              <span className="tabular-nums text-navy/60">{circleRadiusMm} mm</span>
+              <span className="tabular-nums text-navy/80">{circleRadiusMm} mm</span>
             </div>
             <input
               type="range"
@@ -493,7 +493,7 @@ export default function TextDialog({
               className="w-full cursor-pointer accent-ink"
               aria-label="Circle radius"
             />
-            <p className="mt-1 text-[11px] text-navy/55">
+            <p className="mt-1 text-[11px] text-navy/80">
               Top and bottom text at the same radius form a badge, centered together.
             </p>
           </label>
@@ -501,7 +501,7 @@ export default function TextDialog({
           <label className="mb-3 block text-sm text-navy">
             <div className="mb-1 flex justify-between">
               <span>Arch {archDeg > 0 ? "(up ∩)" : archDeg < 0 ? "(down ∪)" : "(straight)"}</span>
-              <span className="tabular-nums text-navy/60">{archDeg}°</span>
+              <span className="tabular-nums text-navy/80">{archDeg}°</span>
             </div>
             <input
               type="range"
@@ -517,7 +517,7 @@ export default function TextDialog({
               <button
                 type="button"
                 onClick={() => setArchDeg(0)}
-                className="mt-1 font-label text-[11px] uppercase tracking-wide text-ink/60 hover:text-ink"
+                className="mt-1 font-label text-[11px] uppercase tracking-wide text-ink/80 hover:text-ink"
               >
                 Reset to straight
               </button>
@@ -761,9 +761,9 @@ function TextPreview({
           )}
         </svg>
       ) : loading ? (
-        <span className="font-mono text-[12px] text-ink/55">Loading font…</span>
+        <span className="font-mono text-[12px] text-ink/80">Loading font…</span>
       ) : (
-        <span className="text-[12px] text-navy/40">Preview</span>
+        <span className="text-[12px] text-navy/80">Preview</span>
       )}
     </div>
   );

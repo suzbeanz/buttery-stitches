@@ -95,7 +95,7 @@ export default function ToolRail() {
         </div>
       </div>
       {locked && (
-        <div className="mx-1.5 w-24 shrink-0 self-center rounded-sm bg-butter-200 px-1 py-1 text-center font-label text-[9px] font-semibold uppercase leading-tight tracking-wide text-ink/70 lg:mb-1 lg:w-auto lg:self-auto">
+        <div className="mx-1.5 w-24 shrink-0 self-center rounded-sm bg-butter-200 px-1 py-1 text-center font-label text-[9px] font-semibold uppercase leading-tight tracking-wide text-ink/80 lg:mb-1 lg:w-auto lg:self-auto">
           Stitch view — tools paused
         </div>
       )}
