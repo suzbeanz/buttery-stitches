@@ -232,7 +232,67 @@ export function borderBackgroundColor(img: RasterImage): RGB | null {
     }
   }
   if (bestKey < 0) return null;
-  return [(bestKey >> 16) & 255, (bestKey >> 8) & 255, bestKey & 255];
+  return frameInterior(img, bestKey) ?? [(bestKey >> 16) & 255, (bestKey >> 8) & 255, bestKey & 255];
+}
+
+/** Is the border vote won by a FRAME drawn to the image edge (so the reported
+ *  background is the colour behind it)? */
+export function borderIsFrame(img: RasterImage): boolean {
+  const bg = borderBackgroundColor(img);
+  if (!bg) return false;
+  const o = 0; // corner pixel: a frame owns it, the page behind does not
+  const { data } = img;
+  return data[o + 3] >= ALPHA_CUTOFF && (data[o] !== bg[0] || data[o + 1] !== bg[1] || data[o + 2] !== bg[2]);
+}
+
+/** A border band at most this deep (fraction of the short side) is a FRAME… */
+const FRAME_MAX_DEPTH = 0.03;
+
+/**
+ * A FRAME drawn to the image edge (a navy border line around a white page)
+ * owns every border pixel, so the border vote names it the background: the
+ * frame was dropped and the page sewn as a giant fill. Probe inward from all
+ * four sides at 25/50/75%: when every probe starts in the border colour, leaves
+ * it within a thin band, and meets the SAME colour behind it for at least twice the band's depth,
+ * that inner colour is the background and the band is part of the design.
+ */
+function frameInterior(img: RasterImage, borderKey: number): RGB | null {
+  const { width, height, data } = img;
+  const keyAt = (x: number, y: number) => {
+    const o = (y * width + x) * 4;
+    return data[o + 3] < ALPHA_CUTOFF ? -1 : (data[o] << 16) | (data[o + 1] << 8) | data[o + 2];
+  };
+  const maxDepth = Math.max(2, Math.round(FRAME_MAX_DEPTH * Math.min(width, height)));
+  let inner = -1;
+  for (const f of [0.25, 0.5, 0.75]) {
+    const xs = Math.floor(f * (width - 1));
+    const ys = Math.floor(f * (height - 1));
+    // [start x, start y, step x, step y] for left, right, top, bottom probes
+    for (const [x0, y0, dx, dy] of [[0, ys, 1, 0], [width - 1, ys, -1, 0], [xs, 0, 0, 1], [xs, height - 1, 0, -1]]) {
+      if (keyAt(x0, y0) !== borderKey) return null;
+      let d = 0;
+      while (d <= maxDepth && keyAt(x0 + dx * d, y0 + dy * d) === borderKey) d++;
+      if (d > maxDepth) return null; // a deep band: a real background
+      // The colour behind must run on at least twice the band's depth (a
+      // second, inner frame line may follow soon after).
+      const minRun = Math.max(3, 2 * d);
+      // Skip a one- or two-pixel anti-alias step between frame and interior.
+      let k = d;
+      while (k < d + 3 && k < maxDepth + 3) {
+        const c = keyAt(x0 + dx * k, y0 + dy * k);
+        let run = 0;
+        while (run < minRun && keyAt(x0 + dx * (k + run), y0 + dy * (k + run)) === c) run++;
+        if (run >= minRun && c !== borderKey && c >= 0) {
+          if (inner >= 0 && inner !== c) return null;
+          inner = c;
+          break;
+        }
+        k++;
+      }
+      if (k >= d + 3 || k >= maxDepth + 3) return null;
+    }
+  }
+  return inner < 0 ? null : [(inner >> 16) & 255, (inner >> 8) & 255, inner & 255];
 }
 
 /**
@@ -358,10 +418,22 @@ export function removeInnerBackdrop(img: RasterImage): { image: RasterImage; car
     // is the card — stop there.
     const thickness = next.stripped / Math.max(1, 2 * (next.bboxW + next.bboxH));
     if (thickness > Math.max(CARD_FRAME_MAX_THICKNESS_PX, 0.02 * Math.min(next.bboxW, next.bboxH))) {
-      break; // that was the card
+      // That was the card — but only PAPER (light, neutral) is a backing. A
+      // saturated or dark rectangle carrying the design (a teal "SURF CLUB"
+      // patch on transparency) IS the subject: keep the image untouched.
+      if (!isPaperColor(next.card)) return null;
+      break;
     }
   }
   return out;
+}
+
+/** Paper: every channel at least this bright… */
+const CARD_PAPER_MIN_CHANNEL = 200;
+/** …and near-neutral (max − min channel spread). */
+const CARD_PAPER_MAX_SPREAD = 40;
+function isPaperColor(c: RGB): boolean {
+  return Math.min(c[0], c[1], c[2]) >= CARD_PAPER_MIN_CHANNEL && Math.max(c[0], c[1], c[2]) - Math.min(c[0], c[1], c[2]) <= CARD_PAPER_MAX_SPREAD;
 }
 
 /** A stripped ring at most this thick (px, scaled up on large images) is a FRAME

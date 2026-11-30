@@ -400,3 +400,16 @@ describe("perceptual (chroma-weighted) clustering", () => {
     expect(paleBlue).toBe(true);
   });
 });
+
+describe("removeInnerBackdrop — only paper is a backing card", () => {
+  it("keeps a saturated patch rectangle carrying the design (it IS the subject)", () => {
+    // A teal patch with a yellow star on transparency: rectangular and
+    // dominant at the transparent boundary, but no backing card is teal.
+    const img = image(60, 40, (x, y) => {
+      if (x < 6 || x >= 54 || y < 4 || y >= 36) return [0, 0, 0, 0];
+      if (x >= 14 && x < 24 && y >= 14 && y < 26) return [244, 211, 94, 255];
+      return [42, 157, 143, 255];
+    });
+    expect(removeInnerBackdrop(img)).toBeNull();
+  });
+});

@@ -19,6 +19,10 @@ export interface DigitizeOptions {
   removeBackground?: boolean;
   /** the detected background RGB (from the image border); falls back to area. */
   backgroundRgb?: [number, number, number];
+  /** the background was found BEHIND a frame drawn to the image edge (see
+   *  borderFrameInterior): a page-coloured region spanning the canvas inside
+   *  that frame is the page, offered as a skippable halo like a hollow rim. */
+  framedPage?: boolean;
   /** how much fine detail to keep vs how bold/clean to simplify (default
    *  "balanced"). Drives trace smoothing, path simplification, and despeckling
    *  together; explicit simplifyTolMm/minAreaMm2 still override. */

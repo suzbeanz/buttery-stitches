@@ -10,6 +10,7 @@ import { idealizeDesign } from "./idealize";
 import {
   quantizeImage,
   borderBackgroundColor,
+  borderIsFrame,
   borderIsTransparent,
   borderIsSolidOpaque,
   removeInnerBackdrop,
@@ -359,7 +360,10 @@ export function tracedataToObjects(
       // background, annulus topology, mostly hollow, spanning most of the
       // canvas in BOTH dimensions — so lettering, a white ball on a white page,
       // and small ring charms never even get flagged.
-      if (isBackground && rawHoles.length > 0 && inkFraction < HALO_MAX_INK_FRACTION) {
+      // Inside a frame drawn to the image edge, the page is SOLID (only the
+      // design's holes punch it), so the hollow-ring test can't see it; the
+      // canvas-span test alone decides there.
+      if (isBackground && ((rawHoles.length > 0 && inkFraction < HALO_MAX_INK_FRACTION) || opts.framedPage)) {
         const ob = pathsBounds([rawOuter]);
         if (
           ob &&
@@ -611,6 +615,7 @@ export function imageDataToObjects(
   // few remaining opaque pixels are the SUBJECT touching the edge (a pole tip),
   // which must not be declared the background.
   const backgroundRgb = opts.backgroundRgb ?? cardRgb ?? borderBackgroundColor(flat) ?? undefined;
+  const framedPage = !opts.backgroundRgb && !cardRgb && borderIsFrame(flat);
   // Hand ImageTracer OUR palette so it traces against our (saliency-aware k-means)
   // colors instead of re-quantizing the image with its own population-based pass —
   // which would drop small high-contrast features (a pet's eyes, nose, mouth) that
@@ -647,6 +652,7 @@ export function imageDataToObjects(
     minAreaMm2: preset.minAreaMm2,
     ...opts,
     backgroundRgb,
+    framedPage,
     // A stripped card's colour still counts as the background downstream, so the
     // sliver-drop erases the anti-alias halo the card left around the subject
     // (interior blobs of that colour — the white ball — survive, as always).

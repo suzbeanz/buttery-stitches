@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vitest";
-import { quantizeImage, sampleStride, type RasterImage } from "./quantize";
+import { quantizeImage, sampleStride, borderBackgroundColor, type RasterImage } from "./quantize";
 import { recognizeShape } from "./recognize";
 import { otsuThreshold, prepareLineForOcr, cleanOcrText, readingMatchesGlyphs } from "./ocrPrep";
 import { applyManualText, detectTextClusters, type ManualTextResult } from "./manualText";
@@ -322,3 +322,33 @@ describe("colour count and palette on flat cartoon art", () => {
 function gcdOf(a: number, b: number): number {
   return b === 0 ? a : gcdOf(b, a % b);
 }
+
+describe("a frame drawn to the image edge is design, the page inside it is not", () => {
+  // White page, a 6px navy frame running off the edge, a thin inner frame
+  // line, a red heart-ish disc in the middle.
+  const NAVY: [number, number, number] = [20, 33, 61];
+  const framed = (frameW: number) =>
+    raster(400, 300, (x, y) => {
+      const e = Math.min(x, y, 399 - x, 299 - y);
+      if (e < frameW) return NAVY;
+      if (e >= 22 && e < 25) return NAVY;
+      if ((x - 200) ** 2 + (y - 150) ** 2 < 60 ** 2) return [214, 40, 40];
+      return [255, 255, 255];
+    });
+  it("the background is the page behind the frame, not the frame", () => {
+    expect(borderBackgroundColor(framed(6))).toEqual([255, 255, 255]);
+    // A DEEP border band is a real background, frame logic stays out of it.
+    expect(borderBackgroundColor(framed(40))).toEqual(NAVY);
+  });
+  it("traces the frame as navy design and offers the page as a skippable background", () => {
+    const img = framed(6);
+    const { colors, objects } = imageDataToObjects(img as unknown as ImageData, 3, { mmPerPx: 0.25, removeBackground: true });
+    const navy = colors.find((c) => c.rgb[2] > 50 && c.rgb[0] < 40);
+    expect(navy, "navy kept as a thread").toBeDefined();
+    const navyObjs = objects.filter((o) => o.colorId === navy!.id);
+    const xs = navyObjs.flatMap((o) => o.paths.flat().map((p) => p.x));
+    expect(Math.max(...xs) - Math.min(...xs)).toBeGreaterThan(90); // the full-width frame (100mm canvas)
+    const white = colors.find((c) => c.rgb[0] > 240 && c.rgb[1] > 240);
+    for (const o of objects.filter((q) => q.colorId === white?.id)) expect(o.suspectedBackground, o.name).toBe(true);
+  });
+});
