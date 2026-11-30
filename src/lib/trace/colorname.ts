@@ -72,3 +72,69 @@ export function namePalette(colors: RGB[]): string[] {
     return n === 1 ? base : `${base} ${n}`;
   });
 }
+
+/** Is `name` the auto-generated name for `rgb` ("Tan", "Tan 4")? A name the
+ *  user typed is never one. */
+export function isAutoName(name: string | undefined, rgb: RGB): boolean {
+  if (!name) return true;
+  const base = nameForRgb(rgb);
+  return name === base || new RegExp(`^${base.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")} \\d+$`).test(name);
+}
+
+interface NamedColor {
+  id: string;
+  rgb: RGB;
+  name?: string;
+}
+interface NamedObject {
+  colorId: string;
+  name: string;
+}
+
+/**
+ * Recolour one thread of a traced palette. An auto-named thread is RENAMED for
+ * its new colour (a blush recoloured pink stops being "Tan 2"), de-duplicated
+ * against the other threads, and its objects' names follow ("Tan 2 fill" →
+ * "Pink fill") — otherwise the stitch order lists threads the user never saw.
+ * A name the user typed stays as it is.
+ */
+export function recolorThread<C extends NamedColor, O extends NamedObject>(
+  colors: C[],
+  objects: O[],
+  id: string,
+  rgb: RGB,
+): { colors: C[]; objects: O[] } {
+  const target = colors.find((c) => c.id === id);
+  if (!target) return { colors, objects };
+  if (!isAutoName(target.name, target.rgb)) {
+    return { colors: colors.map((c) => (c.id === id ? { ...c, rgb } : c)), objects };
+  }
+  const base = nameForRgb(rgb);
+  const taken = new Set(colors.filter((c) => c.id !== id).map((c) => c.name));
+  let name = base;
+  for (let n = 2; taken.has(name); n++) name = `${base} ${n}`;
+  const to = { rgb, name };
+  return {
+    colors: colors.map((c) => (c.id === id ? { ...c, rgb, name } : c)),
+    objects: objects.map((o) => (o.colorId === id ? { ...o, name: retitleForThread(o.name, target, to) } : o)),
+  };
+}
+
+/**
+ * An object's name carries its thread's name ("Tan 2 fill" from the tracer,
+ * "Tan fill 2" from live paint — the base colour name). When the object moves
+ * to another thread (a recolour, a near-duplicate merge), swap that prefix for
+ * the new thread's, so the stitch order never lists a thread the Colors step
+ * didn't show. Names that don't carry the old thread's name are kept.
+ */
+export function retitleForThread(objName: string, from: { rgb: RGB; name?: string }, to: { rgb: RGB; name?: string }): string {
+  const pairs: [string | undefined, string | undefined][] = [
+    [from.name, to.name],
+    [nameForRgb(from.rgb), to.name && isAutoName(to.name, to.rgb) ? nameForRgb(to.rgb) : to.name],
+  ];
+  for (const [pre, repl] of pairs) {
+    if (!pre || !repl) continue;
+    if (objName === pre || objName.startsWith(`${pre} `)) return repl + objName.slice(pre.length);
+  }
+  return objName;
+}

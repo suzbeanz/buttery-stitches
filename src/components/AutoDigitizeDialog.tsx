@@ -33,6 +33,7 @@ import { carryColorEdits } from "../lib/thread/carryEdits";
 import { THREAD_CHARTS } from "../lib/thread/catalog";
 import { pathsBounds, type Bounds } from "../lib/geometry";
 import { tooSmallTextRows } from "../lib/trace/smallDetail";
+import { recolorThread } from "../lib/trace/colorname";
 import { polygonArea } from "../lib/trace/classify";
 import { styleObject, SKETCH_DENSITY, STITCH_STYLE_OPTIONS, type StitchStyle } from "../lib/stitchStyle";
 import { priorityDefaults, applyPriorityParams, type DigitizePriority } from "../lib/digitizePriority";
@@ -554,9 +555,7 @@ export default function AutoDigitizeDialog({
   // rename labels it. Both flow straight into `result.colors`, so the preview
   // and the applied design pick them up.
   const recolor = (id: string, rgb: [number, number, number]) =>
-    setResult((prev) =>
-      prev ? { ...prev, colors: prev.colors.map((c) => (c.id === id ? { ...c, rgb } : c)) } : prev,
-    );
+    setResult((prev) => (prev ? { ...prev, ...recolorThread(prev.colors, prev.objects, id, rgb) } : prev));
   const setStyle = (id: string, style: StitchStyle) => setStyleById((prev) => ({ ...prev, [id]: style }));
   const rename = (id: string, name: string) =>
     setResult((prev) =>

@@ -1,3 +1,4 @@
+import { retitleForThread } from "../trace/colorname";
 import type { Project, ThreadColor } from "../../types/project";
 import { rgbToLab, type RGB } from "./match";
 
@@ -42,10 +43,20 @@ function rebuild(project: Project, clusters: Cluster[]): Project {
     newColors.push({ ...cl.rep, rgb: cl.rgb });
     for (const id of cl.ids) remap.set(id, cl.rep.id);
   }
+  const oldById = new Map(project.colors.map((c) => [c.id, c]));
+  const newById = new Map(newColors.map((c) => [c.id, c]));
   return {
     ...project,
     colors: newColors,
-    objects: project.objects.map((o) => ({ ...o, colorId: remap.get(o.colorId) ?? o.colorId })),
+    objects: project.objects.map((o) => {
+      const to = remap.get(o.colorId) ?? o.colorId;
+      if (to === o.colorId) return o;
+      // A merged-away thread's name must not live on in its objects' names
+      // ("Tan 4 fill" sewn under "Tan").
+      const from = oldById.get(o.colorId);
+      const dest = newById.get(to);
+      return { ...o, colorId: to, name: from && dest ? retitleForThread(o.name, from, dest) : o.name };
+    }),
   };
 }
 
