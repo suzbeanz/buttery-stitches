@@ -1,4 +1,5 @@
 import type { RasterImage } from "./quantize";
+import { arcPoint, type TextArc } from "./manualText";
 
 /**
  * Prepare one cropped, straightened text line for OCR: logo lettering is often
@@ -116,4 +117,45 @@ export function readingMatchesGlyphs(text: string, glyphCount: number | undefine
   if (chars < 2) return false;
   if (!glyphCount) return true;
   return chars >= Math.floor(glyphCount * 0.6) && chars <= Math.ceil(glyphCount * 2) + 1;
+}
+
+/**
+ * Unroll an ARCHED text band into a straight strip for the recognizer (it
+ * reads level lines only). Samples the source along the arc in reading order,
+ * letter tops up: on the top of a circle the tops point outward, along the
+ * bottom they point in. `map` converts mm to source pixels; the strip is
+ * `pxPerMm` pixels per mm with `padMm` of margin all round. Bilinear samples;
+ * outside the source reads as white.
+ */
+export function unrollArcBand(
+  src: RasterImage,
+  map: { mmPerPx: number; offsetX: number; offsetY: number },
+  cl: { heightMm: number; lengthMm: number; arc: TextArc },
+  pxPerMm: number,
+  padMm: number,
+): RasterImage {
+  const W = Math.max(1, Math.round((cl.lengthMm + 2 * padMm) * pxPerMm));
+  const H = Math.max(1, Math.round((cl.heightMm + 2 * padMm) * pxPerMm));
+  const data = new Uint8ClampedArray(W * H * 4);
+  const at = (x: number, y: number, c: number) =>
+    x < 0 || y < 0 || x >= src.width || y >= src.height ? 255 : src.data[(y * src.width + x) * 4 + c];
+  const sign = cl.arc.top ? 1 : -1;
+  for (let v = 0; v < H; v++) {
+    const cross = (sign * (H / 2 - v - 0.5)) / pxPerMm;
+    for (let u = 0; u < W; u++) {
+      const p = arcPoint(cl.arc, (u + 0.5) / pxPerMm - padMm, cross);
+      const fx = (p.x - map.offsetX) / map.mmPerPx - 0.5;
+      const fy = (p.y - map.offsetY) / map.mmPerPx - 0.5;
+      const x0 = Math.floor(fx), y0 = Math.floor(fy);
+      const tx = fx - x0, ty = fy - y0;
+      const o = (v * W + u) * 4;
+      for (let c = 0; c < 3; c++) {
+        const top = at(x0, y0, c) * (1 - tx) + at(x0 + 1, y0, c) * tx;
+        const bot = at(x0, y0 + 1, c) * (1 - tx) + at(x0 + 1, y0 + 1, c) * tx;
+        data[o + c] = top * (1 - ty) + bot * ty;
+      }
+      data[o + 3] = 255;
+    }
+  }
+  return { width: W, height: H, data };
 }

@@ -39,6 +39,39 @@ export interface DetectedTextCluster {
   /** how many glyph-sized shapes the cluster grouped (≈ letters). Optional so
    *  hand-built clusters (tests, callers) stay valid. */
   glyphCount?: number;
+  /** Set when the letters march along a CIRCLE (arched badge text): the
+   *  circle's centre, the radius through the letters' middles, the reading
+   *  direction's start angle and signed sweep (radians, y-down screen), and
+   *  whether the text sits on the TOP of the circle (letters pointing out) or
+   *  the bottom (upright, letters pointing in). lengthMm is the arc length. */
+  arc?: TextArc;
+}
+
+export interface TextArc {
+  cx: number;
+  cy: number;
+  r: number;
+  startRad: number;
+  sweepRad: number;
+  top: boolean;
+}
+
+/** Position of `p` along an arc cluster (mm from the reading start) and its
+ *  radial offset from the letters' middle line (mm, + outward). */
+export function arcCoords(arc: TextArc, p: Point): { along: number; cross: number } {
+  const th = Math.atan2(p.y - arc.cy, p.x - arc.cx);
+  let d = (th - arc.startRad) * Math.sign(arc.sweepRad || 1);
+  // unwrap into (-π, π] around the arc's middle, then measure from the start
+  const half = Math.abs(arc.sweepRad) / 2;
+  d = ((((d - half) % (2 * Math.PI)) + 3 * Math.PI) % (2 * Math.PI)) - Math.PI + half;
+  return { along: d * arc.r, cross: Math.hypot(p.x - arc.cx, p.y - arc.cy) - arc.r };
+}
+
+/** Point on an arc cluster at arc length `along` and radial offset `cross`. */
+export function arcPoint(arc: TextArc, along: number, cross: number): Point {
+  const th = arc.startRad + Math.sign(arc.sweepRad || 1) * (along / arc.r);
+  const rr = arc.r + cross;
+  return { x: arc.cx + rr * Math.cos(th), y: arc.cy + rr * Math.sin(th) };
 }
 
 export interface ManualTextOptions {
@@ -115,6 +148,45 @@ const WORD_MIN_ELONGATION = 1.6;
 const WORD_MAX_CROSS_RESIDUAL = 0.35;
 /** …and at roughly even pitch (coefficient of variation of successive gaps). */
 const WORD_MAX_GAP_CV = 0.6;
+
+/** Arched words: the letters' centres must sit on a circle (RMS radial
+ *  residual as a fraction of the mean glyph size, as for a line)… */
+const ARC_MAX_RADIAL_RESIDUAL = 0.3;
+/** …that curves for real — a near-straight run (radius > this many run
+ *  lengths) is the line test's job… */
+const ARC_MAX_RADIUS_PER_LENGTH = 3;
+/** …and isn't a ring of blobs around a tiny centre (radius ≥ this many glyph
+ *  sizes), nor more than this much of a full turn. */
+const ARC_MIN_RADIUS_GLYPHS = 1.5;
+const ARC_MAX_SWEEP_RAD = (300 * Math.PI) / 180;
+/** Share of a traced arc's length (which includes half a glyph of margin at
+ *  each end) that retyped lettering is spread to cover. */
+const ARC_FILL_SHARE = 0.92;
+
+/** Algebraic (Kåsa) circle fit through points; null when degenerate. */
+function fitCircle(pts: { x: number; y: number }[]): { cx: number; cy: number; r: number } | null {
+  // minimise Σ (x² + y² + D x + E y + F)²
+  let sx = 0, sy = 0, sxx = 0, syy = 0, sxy = 0, sxz = 0, syz = 0, sz = 0;
+  const n = pts.length;
+  for (const { x, y } of pts) {
+    const z = x * x + y * y;
+    sx += x; sy += y; sxx += x * x; syy += y * y; sxy += x * y; sxz += x * z; syz += y * z; sz += z;
+  }
+  // normal equations  [sxx sxy sx; sxy syy sy; sx sy n] [D E F]ᵀ = -[sxz syz sz]ᵀ
+  const A = [[sxx, sxy, sx], [sxy, syy, sy], [sx, sy, n]];
+  const b = [-sxz, -syz, -sz];
+  const det = (m: number[][]) =>
+    m[0][0] * (m[1][1] * m[2][2] - m[1][2] * m[2][1]) -
+    m[0][1] * (m[1][0] * m[2][2] - m[1][2] * m[2][0]) +
+    m[0][2] * (m[1][0] * m[2][1] - m[1][1] * m[2][0]);
+  const d0 = det(A);
+  if (Math.abs(d0) < 1e-9) return null;
+  const col = (k: number) => A.map((row, i) => row.map((v, j) => (j === k ? b[i] : v)));
+  const D = det(col(0)) / d0, E = det(col(1)) / d0, F = det(col(2)) / d0;
+  const cx = -D / 2, cy = -E / 2;
+  const r2 = cx * cx + cy * cy - F;
+  return r2 > 0 ? { cx, cy, r: Math.sqrt(r2) } : null;
+}
 
 /** Glyph-scale candidate PIECES: each connected region of a fill object judged
  *  on its own (a word's letters are separate rings inside one traced object, so
@@ -298,12 +370,117 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
     const sd = Math.sqrt(gaps.reduce((s, g) => s + (g - mean) ** 2, 0) / gaps.length);
     return sd / mean <= WORD_MAX_GAP_CV;
   };
+  // ARCHED words (badge text around a circle) fail the line test by design;
+  // they pass the same gates measured ALONG the circle instead.
+  const arcFrame = (members: number[]): (Cluster & { arc: TextArc; arcRms: number }) | null => {
+    const fit = fitCircle(members.map((i) => ({ x: cands[i].cx, y: cands[i].cy })));
+    if (!fit) return null;
+    let meanDim = 0;
+    let res2 = 0;
+    const th: number[] = [];
+    for (const i of members) {
+      meanDim += cands[i].dim;
+      const d = Math.hypot(cands[i].cx - fit.cx, cands[i].cy - fit.cy) - fit.r;
+      res2 += d * d;
+      th.push(Math.atan2(cands[i].cy - fit.cy, cands[i].cx - fit.cx));
+    }
+    meanDim /= members.length;
+    const arcRms = Math.sqrt(res2 / members.length);
+    if (arcRms > meanDim * ARC_MAX_RADIAL_RESIDUAL) return null;
+    if (fit.r < ARC_MIN_RADIUS_GLYPHS * meanDim) return null;
+    // Angular order around the circle, unwrapped about the members' mean direction.
+    const mx = th.reduce((s, t) => s + Math.cos(t), 0), my = th.reduce((s, t) => s + Math.sin(t), 0);
+    const mid = Math.atan2(my, mx);
+    const rel = th.map((t) => Math.atan2(Math.sin(t - mid), Math.cos(t - mid))).sort((a, b) => a - b);
+    const span = rel[rel.length - 1] - rel[0];
+    if (span <= 0 || span > ARC_MAX_SWEEP_RAD) return null;
+    const lengthMm = span * fit.r + meanDim;
+    if (fit.r > ARC_MAX_RADIUS_PER_LENGTH * lengthMm) return null;
+    // Even pitch along the arc.
+    const gaps: number[] = [];
+    for (let k = 1; k < rel.length; k++) gaps.push((rel[k] - rel[k - 1]) * fit.r);
+    const mean = gaps.reduce((s, g) => s + g, 0) / gaps.length;
+    if (mean <= 1e-6) return null;
+    const sd = Math.sqrt(gaps.reduce((s, g) => s + (g - mean) ** 2, 0) / gaps.length);
+    if (sd / mean > WORD_MAX_GAP_CV) return null;
+    // Letter height measured RADIALLY (axis-aligned boxes inflate tilted letters).
+    let lo = Infinity, hi = -Infinity;
+    for (const i of members)
+      for (const q of cands[i].pts) {
+        const d = Math.hypot(q.x - fit.cx, q.y - fit.cy);
+        lo = Math.min(lo, d);
+        hi = Math.max(hi, d);
+      }
+    const heightMm = hi - lo;
+    if (heightMm > WORD_MAX_HEIGHT_MM || lengthMm / Math.max(1e-6, heightMm) < WORD_MIN_ELONGATION) return null;
+    // Reading direction: over the TOP of the circle left→right is increasing
+    // angle (y-down), along the bottom it is decreasing.
+    const top = Math.sin(mid) < 0;
+    const pad = meanDim / 2 / fit.r;
+    const startRad = top ? mid + rel[0] - pad : mid + rel[rel.length - 1] + pad;
+    const sweepRad = (top ? 1 : -1) * (span + 2 * pad);
+    const arc: TextArc = { cx: fit.cx, cy: fit.cy, r: (lo + hi) / 2, startRad, sweepRad, top };
+    const centre = arcPoint(arc, (Math.abs(sweepRad) * arc.r) / 2, 0);
+    const tangent = mid + (top ? Math.PI / 2 : -Math.PI / 2);
+    const ids = [...new Set(members.map((i) => cands[i].objectId))];
+    return {
+      cx: centre.x,
+      cy: centre.y,
+      angleRad: Math.atan2(Math.sin(tangent), Math.cos(tangent)),
+      lengthMm: Math.abs(sweepRad) * arc.r,
+      heightMm,
+      colorId: cands[members[0]].colorId,
+      ids,
+      order: 0,
+      arc,
+      arcRms,
+    };
+  };
+  /** RMS of member centres off the PCA line. */
+  const lineRms = (members: number[], c: Cluster): number => {
+    const ux = Math.cos(c.angleRad), uy = Math.sin(c.angleRad);
+    let r2 = 0;
+    for (const i of members) {
+      const cross = -(cands[i].cx - c.cx) * uy + (cands[i].cy - c.cy) * ux;
+      r2 += cross * cross;
+    }
+    return Math.sqrt(r2 / members.length);
+  };
   const raw = groups
-    .map((g) => ({ g, frame: frameOf(g, cands) }))
-    .filter(({ g, frame }) => frame.heightMm >= minHeightMm && wordLike(g, frame))
-    .map(({ g, frame }) => ({ ...frame, glyphCount: g.length }))
+    .map((g) => {
+      const frame = frameOf(g, cands);
+      // An arc wins when the circle fits the letters clearly better than a line
+      // (a strong arch can still squeak through the line test's tolerance).
+      const af = arcFrame(g);
+      if (af && af.heightMm >= minHeightMm && af.arcRms < 0.5 * lineRms(g, frame)) return { ...af, glyphCount: g.length };
+      if (frame.heightMm >= minHeightMm && wordLike(g, frame)) return { ...frame, glyphCount: g.length, arc: undefined as TextArc | undefined };
+      return null;
+    })
+    .filter((c): c is NonNullable<typeof c> => c !== null)
     .sort((a, b) => a.cy - b.cy || a.cx - b.cx);
   return raw.map((c, i) => {
+    if (c.arc) {
+      // Highlight/crop box: the corners around the arc band.
+      const hc = c.heightMm / 2;
+      const len = c.lengthMm;
+      const pts: Point[] = [];
+      for (let k = 0; k <= 16; k++) for (const cr of [-hc, hc]) pts.push(arcPoint(c.arc, (len * k) / 16, cr));
+      const xs = pts.map((q) => q.x), ys = pts.map((q) => q.y);
+      const [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+      return {
+        id: `txt-${i}-${clusterSeq++}`,
+        angleDeg: (c.angleRad * 180) / Math.PI,
+        heightMm: c.heightMm,
+        lengthMm: c.lengthMm,
+        cx: c.cx,
+        cy: c.cy,
+        colorId: c.colorId,
+        quad: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }],
+        removeIds: c.ids,
+        glyphCount: c.glyphCount,
+        arc: c.arc,
+      };
+    }
     const ca = Math.cos(c.angleRad), sa = Math.sin(c.angleRad);
     const hl = c.lengthMm / 2, hc = c.heightMm / 2;
     // Oriented box corners: centre ± half-length along run ± half-height across.
@@ -337,6 +514,42 @@ export function placeManualText(opts: ManualTextOptions): ManualTextResult {
   for (const cl of clusters) {
     const text = (assignments[cl.id] ?? "").trim();
     if (!text) continue;
+    if (cl.arc) {
+      // ARCHED text sews along its own circle: the baseline is the arc at the
+      // letters' feet (inner edge on the top of a circle, outer edge along the
+      // bottom), sampled in reading order and run slightly long so the
+      // centred layout never runs out of path. Stored as pathMm, so a re-edit
+      // keeps the curve.
+      const arc = cl.arc;
+      const baseCross = arc.top ? -cl.heightMm / 2 : cl.heightMm / 2;
+      const ext = cl.lengthMm * 0.25;
+      const pathMm: Point[] = [];
+      for (let k = 0; k <= 48; k++) pathMm.push(arcPoint(arc, -ext + ((cl.lengthMm + 2 * ext) * k) / 48, baseCross));
+      // Span the traced arc: badge lettering is spaced out along its curve, and
+      // a condensed face at zero tracking bunched in the middle of it. Spread
+      // the letters to the traced length (never tighter than the font, never
+      // more than a cap height apart).
+      const natural = pathsBounds(layoutText({ text, font, fontId, heightMm: cl.heightMm, colorId: cl.colorId }).object.paths);
+      const gaps = Math.max(1, [...text].length - 1);
+      const letterSpacingMm = natural
+        ? Math.min(
+            cl.heightMm,
+            // The length was measured at the letters' MIDDLE radius; the text
+            // runs on its baseline circle, so scale to the same angle there.
+            Math.max(0, (cl.lengthMm * ((arc.r + baseCross) / arc.r) * ARC_FILL_SHARE - (natural.maxX - natural.minX)) / gaps),
+          )
+        : 0;
+      const { object } = layoutText({ text, font, fontId, heightMm: cl.heightMm, colorId: cl.colorId, name: text, pathMm, letterSpacingMm });
+      if (object.paths.length === 0) continue;
+      textObjects.push({
+        ...object,
+        text: { content: text, fontId: fontId ?? "oswald", heightMm: cl.heightMm, letterSpacingMm, pathMm },
+      });
+      removeIds.push(...cl.removeIds);
+      replaced.push(cl);
+      placed++;
+      continue;
+    }
     const { object } = layoutText({
       text,
       font,
@@ -393,6 +606,13 @@ const REPLACE_MARGIN = 0.35;
 /** True when every point of `ring` lies inside cluster `cl`'s oriented box,
  *  grown by REPLACE_MARGIN × its height. */
 function ringInCluster(ring: Path, cl: DetectedTextCluster): boolean {
+  if (cl.arc) {
+    const m = REPLACE_MARGIN * cl.heightMm;
+    return ring.every((p) => {
+      const { along, cross } = arcCoords(cl.arc!, p);
+      return Math.abs(cross) <= cl.heightMm / 2 + m && along >= -m && along <= cl.lengthMm + m;
+    });
+  }
   const rad = (cl.angleDeg * Math.PI) / 180;
   const ux = Math.cos(rad), uy = Math.sin(rad);
   const m = REPLACE_MARGIN * cl.heightMm;
@@ -493,7 +713,8 @@ export function placeGuidedText(opts: ManualTextOptions): ManualTextResult {
         const b = pathsBounds(region);
         if (!b) continue;
         const cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
-        letters.push({ region, along: (cx - cl.cx) * ux + (cy - cl.cy) * uy, box: { cx, cy } });
+        const along = cl.arc ? arcCoords(cl.arc, { x: cx, y: cy }).along : (cx - cl.cx) * ux + (cy - cl.cy) * uy;
+        letters.push({ region, along, box: { cx, cy } });
       }
     }
     letters.sort((a, b) => a.along - b.along);
@@ -512,7 +733,10 @@ export function placeGuidedText(opts: ManualTextOptions): ManualTextResult {
         cy: L.box.cy,
         halfLen,
         halfHeight,
-        angleRad: rad,
+        // On an arc each letter turns with the circle's tangent at its spot.
+        angleRad: cl.arc
+          ? Math.atan2(L.box.cy - cl.arc.cy, L.box.cx - cl.arc.cx) + (cl.arc.top ? Math.PI / 2 : -Math.PI / 2)
+          : rad,
         colorId: cl.colorId,
       };
     });

@@ -1,7 +1,7 @@
 import { describe, it, expect } from "vitest";
 import { quantizeImage, sampleStride, borderBackgroundColor, type RasterImage } from "./quantize";
 import { recognizeShape } from "./recognize";
-import { otsuThreshold, prepareLineForOcr, cleanOcrText, readingMatchesGlyphs } from "./ocrPrep";
+import { otsuThreshold, prepareLineForOcr, cleanOcrText, readingMatchesGlyphs, unrollArcBand } from "./ocrPrep";
 import { applyManualText, detectTextClusters, type ManualTextResult } from "./manualText";
 import { imageDataToObjects, livePaintObjects, detectLineArt, suggestColorCount } from "./index";
 import type { EmbObject, Path } from "../../types/project";
@@ -369,4 +369,31 @@ describe("the tracer reports what it drops as too small to stitch", () => {
     expect(rows.length).toBe(1);
     expect(rows[0].maxX - rows[0].minX).toBeGreaterThan(25); // ~200px × 0.153
   });
+});
+
+describe("unrollArcBand — arched text becomes a level strip for OCR", () => {
+  // 200×200 px at 0.5mm/px (100mm). A dark band 4mm thick around a circle of
+  // radius 30mm centred at (50,50)mm, inked only on the LEFT half (x < 50mm).
+  const img = raster(200, 200, (x, y) => {
+    const mx = x * 0.5 + 0.25, my = y * 0.5 + 0.25;
+    const d = Math.hypot(mx - 50, my - 50);
+    return Math.abs(d - 30) < 2 && mx < 50 ? [20, 20, 20] : [255, 255, 255];
+  });
+  const map = { mmPerPx: 0.5, offsetX: 0, offsetY: 0 };
+  for (const top of [true, false]) {
+    it(`${top ? "top" : "bottom"} arc: band level across the middle, read left→right`, () => {
+      // 140° of arc centred on the top (or bottom), reading left→right.
+      const sweep = (140 * Math.PI) / 180;
+      const mid = top ? -Math.PI / 2 : Math.PI / 2;
+      const arc = { cx: 50, cy: 50, r: 30, top, startRad: top ? mid - sweep / 2 : mid + sweep / 2, sweepRad: top ? sweep : -sweep };
+      const strip = unrollArcBand(img, map, { heightMm: 4, lengthMm: sweep * 30, arc }, 4, 1);
+      const dark = (u: number, v: number) => strip.data[(v * strip.width + u) * 4] < 128;
+      const mid_v = Math.floor(strip.height / 2);
+      const q1 = Math.floor(strip.width * 0.25), q3 = Math.floor(strip.width * 0.75);
+      expect(dark(q1, mid_v), "left half inked").toBe(true);
+      expect(dark(q3, mid_v), "right half blank").toBe(false);
+      expect(dark(q1, 0), "pad row above the band is blank").toBe(false);
+      expect(dark(q1, strip.height - 1), "pad row below the band is blank").toBe(false);
+    });
+  }
 });

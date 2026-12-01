@@ -15,7 +15,7 @@ import {
   type DigitizeDetail,
 } from "../lib/trace";
 import { readTextLines } from "../lib/trace/ocr";
-import { prepareLineForOcr, cleanOcrText, readingMatchesGlyphs } from "../lib/trace/ocrPrep";
+import { prepareLineForOcr, cleanOcrText, readingMatchesGlyphs, unrollArcBand } from "../lib/trace/ocrPrep";
 import {
   detectTextClusters,
   placeManualText,
@@ -1566,6 +1566,24 @@ function cropClusterForOcr(
   const srcH = (cl.heightMm + 2 * padMm) / map.mmPerPx;
   const srcW = (cl.lengthMm + 2 * padMm) / map.mmPerPx;
   if (!(srcH > 2 && srcW > 2)) return null;
+  if (cl.arc) {
+    // ARCHED text: unroll the band into a level strip first — the recognizer
+    // reads straight lines only.
+    try {
+      const sg = src.getContext("2d");
+      if (!sg) return null;
+      const strip = unrollArcBand(
+        sg.getImageData(0, 0, src.width, src.height),
+        map,
+        { heightMm: cl.heightMm, lengthMm: Math.min(cl.lengthMm, 2400 / (OCR_LINE_HEIGHT_PX / cl.heightMm)), arc: cl.arc },
+        OCR_LINE_HEIGHT_PX / cl.heightMm,
+        padMm,
+      );
+      return preparedCanvas(prepareLineForOcr(strip));
+    } catch {
+      return null;
+    }
+  }
   const scale = OCR_LINE_HEIGHT_PX / (cl.heightMm / map.mmPerPx);
   const W = Math.min(2400, Math.round(srcW * scale));
   const H = Math.round(srcH * scale);
@@ -1583,20 +1601,25 @@ function cropClusterForOcr(
     g.rotate((-cl.angleDeg * Math.PI) / 180);
     g.translate(-(cl.cx - map.offsetX) / map.mmPerPx, -(cl.cy - map.offsetY) / map.mmPerPx);
     g.drawImage(src, 0, 0);
-    const prepped = prepareLineForOcr(g.getImageData(0, 0, W, H));
-    if (prepped.inkFraction < 0.02 || prepped.inkFraction > 0.7) return null;
-    const out = document.createElement("canvas");
-    out.width = prepped.image.width;
-    out.height = prepped.image.height;
-    out.getContext("2d")?.putImageData(
-      new ImageData(prepped.image.data as Uint8ClampedArray<ArrayBuffer>, prepped.image.width, prepped.image.height),
-      0,
-      0,
-    );
-    return out;
+    return preparedCanvas(prepareLineForOcr(g.getImageData(0, 0, W, H)));
   } catch {
     return null;
   }
+}
+
+/** A prepared OCR line as a canvas, or null when it holds too little or too
+ *  much ink to be a line of text. */
+function preparedCanvas(prepped: ReturnType<typeof prepareLineForOcr>): HTMLCanvasElement | null {
+  if (prepped.inkFraction < 0.02 || prepped.inkFraction > 0.7) return null;
+  const out = document.createElement("canvas");
+  out.width = prepped.image.width;
+  out.height = prepped.image.height;
+  out.getContext("2d")?.putImageData(
+    new ImageData(prepped.image.data as Uint8ClampedArray<ArrayBuffer>, prepped.image.width, prepped.image.height),
+    0,
+    0,
+  );
+  return out;
 }
 
 function ClusterThumb({

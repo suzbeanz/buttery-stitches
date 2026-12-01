@@ -6,6 +6,7 @@ import { detectTextClusters, placeManualText, placeGuidedText, applyManualText }
 import { parseFont } from "../text/fonts";
 import { makeObjectFromPaths } from "../objects";
 import { pathsBounds } from "../geometry";
+import { layoutText } from "../text/layout";
 import type { EmbObject, Path } from "../../types/project";
 import type { Font } from "opentype.js";
 
@@ -186,5 +187,48 @@ describe("placeGuidedText (keep original letterforms)", () => {
     });
     expect(res.placed).toBe(0); // 3 regions vs 5 chars → no guess
     expect(applyManualText(objs, res)).toBe(objs);
+  });
+});
+
+describe("arched (circle) lettering", () => {
+  const font = loadTtf("Oswald-Medium.ttf");
+  // Badge text laid around a circle centred at (50,50), cap height 6mm,
+  // exactly as the Text tool's circle mode lays it out.
+  const arched = (text: string, side: "top" | "bottom"): EmbObject => {
+    const { object } = layoutText({ text, font, heightMm: 6, colorId: "ink", circleRadiusMm: 30, circleSide: side });
+    const b = pathsBounds(object.paths)!;
+    // circle layout is centred on its own origin — move the circle centre to (50,50)
+    const ox = 50 - (b.minX + b.maxX) / 2;
+    const oy = side === "top" ? 50 - 30 - 3 - b.minY + (b.minY - b.minY) : 0;
+    void oy;
+    return { ...object, paths: object.paths.map((r) => r.map((p) => ({ x: p.x + ox, y: p.y }))) };
+  };
+  for (const side of ["top", "bottom"] as const) {
+    it(`detects a ${side} arc as ONE word, measures its height along the radius, and retypes it on the same arc`, () => {
+      const art = arched("STITCHWORKS", side);
+      const plain = { ...art, text: undefined };
+      const cl = detectTextClusters([plain]);
+      expect(cl).toHaveLength(1);
+      expect(cl[0].arc, "found as an arc").toBeDefined();
+      expect(cl[0].arc!.top).toBe(side === "top");
+      expect(cl[0].heightMm).toBeGreaterThan(5);
+      expect(cl[0].heightMm).toBeLessThan(8.5);
+      const res = placeManualText({ assignments: { [cl[0].id]: "STITCHWORKS" }, clusters: cl, objects: [plain], font });
+      expect(res.placed).toBe(1);
+      const placed = res.textObjects[0];
+      expect(placed.text?.pathMm?.length).toBeGreaterThan(10);
+      // Retyped lettering lands where the traced lettering was.
+      const a = pathsBounds(art.paths)!, b = pathsBounds(placed.paths)!;
+      for (const k of ["minX", "minY", "maxX", "maxY"] as const) expect(Math.abs(a[k] - b[k]), k).toBeLessThan(2.5);
+      // …and every traced letter is inside the cluster (all dropped on replace).
+      const out = applyManualText([plain], res);
+      expect(out.some((o) => o.id === plain.id && o.paths.length > 0)).toBe(false);
+    });
+  }
+  it("a straight word is still detected as straight (no arc)", () => {
+    const { object } = layoutText({ text: "STITCHWORKS", font, heightMm: 6, colorId: "ink" });
+    const cl = detectTextClusters([{ ...object, text: undefined }]);
+    expect(cl).toHaveLength(1);
+    expect(cl[0].arc).toBeUndefined();
   });
 });
