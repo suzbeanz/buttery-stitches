@@ -293,6 +293,10 @@ describe("cartoon pupils sew as flat rows, never radial satin spokes", () => {
       if (a.jump || b.jump || a.trim || b.trim) continue;
       const len = Math.hypot(b.x - a.x, b.y - a.y);
       if (len < 1.5) continue;
+      // Fill rows and satin throws only: skip the finishing edge run that
+      // traces the outline 0.4mm inside it.
+      const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+      if (paths.some((ring) => ring.some((p, k) => segDist(mid, p, ring[(k + 1) % ring.length]) < 0.7))) continue;
       bins[Math.floor((((Math.atan2(b.y - a.y, b.x - a.x) * 180) / Math.PI + 180) % 180) / 15) % 12] += len;
       total += len;
     }
@@ -303,5 +307,66 @@ describe("cartoon pupils sew as flat rows, never radial satin spokes", () => {
   });
   it("a pupil with its highlight as an interior hole", () => {
     expect(parallelShare([tracedPupil, highlight])).toBeGreaterThan(0.7);
+  });
+});
+
+function segDist(p: { x: number; y: number }, a: { x: number; y: number }, b: { x: number; y: number }): number {
+  const dx = b.x - a.x, dy = b.y - a.y;
+  const t = Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / (dx * dx + dy * dy || 1e-9)));
+  return Math.hypot(a.x + t * dx - p.x, a.y + t * dy - p.y);
+}
+
+describe("travel between a face's pieces is hidden, not laid across the finished fill", () => {
+  // A 60×40 face with two eye HOLES (traced rings carry arbitrary winding —
+  // here the holes wind the same way as the outline, as on the real fox).
+  const square = (x: number, y: number, w: number, h: number): Path => [
+    { x, y }, { x: x + w, y }, { x: x + w, y: y + h }, { x, y: y + h },
+  ];
+  const face: Path[] = [square(20, 20, 60, 40), square(30, 30, 9, 10), square(61, 30, 9, 10)];
+  const project = (paths: Path[]): Project => ({
+    ...createEmptyProject(),
+    widthMm: 100,
+    heightMm: 100,
+    colors: [{ id: "o", rgb: [234, 127, 35] }],
+    objects: [{ id: "f", name: "Orange fill", type: "fill", colorId: "o", paths, params: {}, visible: true }],
+  });
+  /** mm of travel stitching lying on rows of the same thread already sewn. */
+  const exposedTravel = (paths: Path[]) => {
+    const st = generateDesign(project(paths));
+    const sewn = new Set<string>();
+    const key = (x: number, y: number) => `${Math.round(x / 0.5)},${Math.round(y / 0.5)}`;
+    let exposed = 0;
+    for (let i = 1; i < st.length; i++) {
+      const a = st[i - 1], b = st[i];
+      if (a.jump || b.jump || b.trim) continue;
+      const len = Math.hypot(b.x - a.x, b.y - a.y);
+      const n = Math.max(1, Math.ceil(len / 0.25));
+      if (b.travel) {
+        let hit = 0;
+        for (let k = 1; k < n; k++) if (sewn.has(key(a.x + ((b.x - a.x) * k) / n, a.y + ((b.y - a.y) * k) / n))) hit++;
+        exposed += (len * hit) / Math.max(1, n - 1);
+      } else if (!b.underlay) for (let k = 0; k <= n; k++) sewn.add(key(a.x + ((b.x - a.x) * k) / n, a.y + ((b.y - a.y) * k) / n));
+    }
+    return exposed;
+  };
+  it("no finishing loop around the eye holes (and so no hop between them on top of the fill)", () => {
+    // The hole-winding bug edge-ran both eye holes LAST and hopped between
+    // them straight across the finished face (24mm on the fox).
+    expect(exposedTravel(face)).toBeLessThan(3);
+    const reversedHoles = [face[0], [...face[1]].reverse(), [...face[2]].reverse()];
+    expect(exposedTravel(reversedHoles)).toBeLessThan(3);
+  });
+  it("the finishing edge run traces the OUTLINE whatever the winding", () => {
+    for (const paths of [face, [[...face[0]].reverse(), face[1], face[2]]]) {
+      const st = generateDesign(project(paths)).filter((s) => !s.jump && !s.underlay);
+      // The edge run walks the left side 0.4mm inside it: consecutive
+      // stitches stepping straight DOWN that edge (row ends only touch it).
+      let along = 0;
+      for (let i = 1; i < st.length; i++) {
+        const a = st[i - 1], b = st[i];
+        if (Math.abs(a.x - 20.4) < 0.3 && Math.abs(b.x - 20.4) < 0.3 && Math.abs(b.y - a.y) > 1) along++;
+      }
+      expect(along).toBeGreaterThan(10);
+    }
   });
 });

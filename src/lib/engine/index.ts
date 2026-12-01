@@ -317,6 +317,154 @@ function orderByNearest(runs: Point[][], from: Point | null): Point[][] {
   return twoOptRuns(out, from);
 }
 
+/** Weight of a hop's length lying over pieces ALREADY sewn, relative to its
+ *  plain length: such a hop sews as a visible line on the finished fill. */
+const EXPOSED_HOP_WEIGHT = 6;
+/** Largest piece count the exposure-aware reorder runs on (O(n³) worst case). */
+const HIDE_ORDER_MAX_RUNS = 40;
+
+/** A closed loop (an edge run) can be entered anywhere: rotate it to start at
+ *  its point nearest `p` (and end back there). Open runs are returned as-is. */
+export function enterLoopNear(run: Point[], p: Point | null): Point[] {
+  if (!p || run.length < 3 || distance(run[0], run[run.length - 1]) > 0.5) return run;
+  const ring = run.slice(0, -1);
+  let k = 0;
+  let bd = Infinity;
+  ring.forEach((q, i) => {
+    const d = distance(q, p);
+    if (d < bd) [bd, k] = [d, i];
+  });
+  const rot = [...ring.slice(k), ...ring.slice(0, k)];
+  return [...rot, rot[0]];
+}
+
+/**
+ * Re-sequence a fill's pieces so the hops between them run over ground still
+ * to be sewn (buried by the later rows) instead of across finished rows.
+ * Nearest-neighbour leaves a small piece — the tip mend beside a cartoon eye —
+ * for last, after everything around it is sewn: the hop to it then lies on the
+ * finished fill (24mm of orange travel across a fox's face). Here each piece
+ * is tried at every earlier slot (and both directions); a move is kept when
+ * total hop length + EXPOSED_HOP_WEIGHT × hop length over already-sewn pieces
+ * (plus the hop out to `exitTo`, the next region) drops. `after[i]` lists the
+ * pieces that must precede piece i (an edge run follows the rows it caps).
+ * Pure reordering — the pieces themselves are unchanged. Returns
+ * [piece index, reversed] pairs.
+ */
+export function orderHidingTravelIdx(
+  runs: Point[][],
+  from: Point | null,
+  after?: number[][],
+  exitTo?: Point | null,
+): [number, boolean][] {
+  const n = runs.length;
+  const identity = (): [number, boolean][] => {
+    let cur = from;
+    return runs.map((r, i) => {
+      const rev = cur ? distance(cur, r[r.length - 1]) < distance(cur, r[0]) : false;
+      cur = rev ? r[0] : r[r.length - 1];
+      return [i, rev];
+    });
+  };
+  if (n < 2 || n > HIDE_ORDER_MAX_RUNS) return identity();
+  const CELL = 1;
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const r of runs) for (const q of r) {
+    if (q.x < minX) minX = q.x;
+    if (q.y < minY) minY = q.y;
+    if (q.x > maxX) maxX = q.x;
+    if (q.y > maxY) maxY = q.y;
+  }
+  if (from) {
+    minX = Math.min(minX, from.x); minY = Math.min(minY, from.y);
+    maxX = Math.max(maxX, from.x); maxY = Math.max(maxY, from.y);
+  }
+  const w = Math.floor((maxX - minX) / CELL) + 2;
+  const h = Math.floor((maxY - minY) / CELL) + 2;
+  const cellOf = (x: number, y: number) => Math.floor((y - minY) / CELL) * w + Math.floor((x - minX) / CELL);
+  // Cells each piece's stitching covers (its segments, sampled at half a cell).
+  const cells = runs.map((r) => {
+    const set = new Set<number>();
+    for (let k = 0; k < r.length; k++) {
+      const a = r[k], b = r[Math.min(k + 1, r.length - 1)];
+      const m = Math.max(1, Math.ceil(distance(a, b) / (CELL / 2)));
+      for (let j = 0; j <= m; j++) set.add(cellOf(a.x + ((b.x - a.x) * j) / m, a.y + ((b.y - a.y) * j) / m));
+    }
+    return [...set];
+  });
+  const sewnAt = new Int32Array(w * h);
+  // Cost of a sequence of piece indices; each piece is entered from the end
+  // nearer the cursor (as nearest-neighbour does).
+  const cost = (seq: number[]): number => {
+    sewnAt.fill(n + 1);
+    let cursor = from;
+    let total = 0;
+    seq.forEach((pi, step) => {
+      const r = enterLoopNear(runs[pi], cursor);
+      let head = r[0], tail = r[r.length - 1];
+      if (cursor && distance(cursor, tail) < distance(cursor, head)) [head, tail] = [tail, head];
+      if (cursor) total += hop(cursor, head, step);
+      for (const c of cells[pi]) if (sewnAt[c] > step) sewnAt[c] = step;
+      cursor = tail;
+    });
+    // The way OUT matters too: ending far from the next region leaves the hop
+    // there across everything just sewn.
+    if (exitTo && cursor) total += hop(cursor, exitTo, n);
+    return total;
+  };
+  // A hop's length plus the weighted length of it lying over cells sewn
+  // before `step` (cells outside the grid count as open fabric).
+  const hop = (a: Point, b: Point, step: number): number => {
+    const d = distance(a, b);
+    const m = Math.max(1, Math.ceil(d / (CELL / 2)));
+    let over = 0;
+    for (let j = 1; j < m; j++) {
+      const x = a.x + ((b.x - a.x) * j) / m;
+      const y = a.y + ((b.y - a.y) * j) / m;
+      if (x < minX || y < minY || x > maxX || y > maxY) continue;
+      if (sewnAt[cellOf(x, y)] < step) over++;
+    }
+    return d + EXPOSED_HOP_WEIGHT * ((d * over) / m);
+  };
+  // `after[i]`: pieces that must be sewn before piece i (an edge run caps the
+  // rows it borders, so it follows them).
+  const respects = (seq: number[]): boolean => {
+    const pos = new Int32Array(n);
+    seq.forEach((pi, k) => (pos[pi] = k));
+    return seq.every((pi) => (after![pi] ?? []).every((q) => pos[q] < pos[pi]));
+  };
+  let seq = runs.map((_, i) => i);
+  let best = cost(seq);
+  for (let pass = 0; pass < 3; pass++) {
+    let improved = false;
+    for (let from_ = n - 1; from_ > 0; from_--) {
+      for (let to = 0; to < from_; to++) {
+        const cand = [...seq];
+        const [pi] = cand.splice(from_, 1);
+        cand.splice(to, 0, pi);
+        if (after && !respects(cand)) continue;
+        const c = cost(cand);
+        if (c < best - 0.5) {
+          best = c;
+          seq = cand;
+          improved = true;
+        }
+      }
+    }
+    if (!improved) break;
+  }
+  // Same nearest-end orientation the cost assumed.
+  const out: [number, boolean][] = [];
+  let cursor = from;
+  for (const pi of seq) {
+    const r = runs[pi];
+    const rev = cursor ? distance(cursor, r[r.length - 1]) < distance(cursor, r[0]) : false;
+    out.push([pi, rev]);
+    cursor = rev ? r[0] : r[r.length - 1];
+  }
+  return out;
+}
+
 /** Largest run count we 2-opt; beyond this the O(n²) passes aren't worth it. */
 const TWO_OPT_MAX_RUNS = 400;
 
@@ -911,12 +1059,27 @@ function insetRingInward(ring: Path, inset: number): Path {
 function fillEdgeRuns(region: Path[], stitchLength: number): Point[][] {
   const out: Point[][] = [];
   for (const ring of region) {
-    if (ring.length < 3 || ringSignedArea(ring) <= 0) continue; // outer rings only
+    // Outer rings only — judged by NESTING, not winding: traced rings carry
+    // no consistent orientation, and the winding test edge-ran a fox's two
+    // eye HOLES (then hopped between them across the finished face) while
+    // skipping the head's real silhouette.
+    if (ring.length < 3 || !isOuterRing(ring, region)) continue;
     const inset = insetRingInward(ring, EDGE_RUN_INSET_MM);
     if (inset.length < 3) continue;
     out.push(runningStitch(inset, stitchLength));
   }
   return out;
+}
+
+/** A ring is OUTER when an even number of the region's other rings enclose it. */
+function isOuterRing(ring: Path, region: Path[]): boolean {
+  const probe = ring[0];
+  let depth = 0;
+  for (const other of region) {
+    if (other === ring || other.length < 3) continue;
+    if (insideEvenOdd(probe, [other])) depth++;
+  }
+  return depth % 2 === 0;
 }
 
 /** Remove SELF-LOOPS from a hairline run: where the path crosses itself within
@@ -1857,13 +2020,67 @@ export function generateObjectRuns(
             // the shortest travel between pieces.
             return contourSpiral ? subRuns : orderByNearest(subRuns, cursor);
           })();
+      // Finishing edge runs (see below) join the fill pieces in ONE sequence so
+      // the hops between them can be hidden: an edge loop around a hole (a
+      // cartoon eye) sewn after ALL the rows left the hop to the next loop
+      // lying across the finished fill. Each loop must follow the pieces it
+      // caps; within that, orderHidingTravelIdx sews it while the ground beyond
+      // is still open, so the onward hop is buried by the rows still to come.
+      const edgeRaw =
+        lineArtFill || sketchStyle || contourSpiral ? [] : orderByNearest(fillEdgeRuns(region, EDGE_RUN_STITCH_MM), null);
+      const nFill = ordered.length;
+      const sequence: { pts: Point[]; edge: boolean }[] = (() => {
+        const all = [...ordered, ...edgeRaw];
+        if (lineArtFill || contourSpiral || edgeRaw.length === 0 || all.length > HIDE_ORDER_MAX_RUNS) {
+          return [
+            ...ordered.map((pts) => ({ pts, edge: false })),
+            ...orderByNearest(edgeRaw, ordered.length ? ordered[ordered.length - 1][ordered[ordered.length - 1].length - 1] : cursor).map((pts) => ({ pts, edge: true })),
+          ];
+        }
+        const box = (r: Point[]) => {
+          let a = Infinity, b = Infinity, c = -Infinity, d = -Infinity;
+          for (const q of r) { a = Math.min(a, q.x); b = Math.min(b, q.y); c = Math.max(c, q.x); d = Math.max(d, q.y); }
+          return [a - 1, b - 1, c + 1, d + 1];
+        };
+        const boxes = all.map(box);
+        const overlaps = (i: number, j: number) =>
+          boxes[i][0] <= boxes[j][2] && boxes[j][0] <= boxes[i][2] && boxes[i][1] <= boxes[j][3] && boxes[j][1] <= boxes[i][3];
+        // An edge run follows every fill piece passing within ~1mm of it.
+        const near = (i: number, j: number) =>
+          overlaps(i, j) && all[i].some((p) => all[j].some((q) => Math.abs(p.x - q.x) <= 1.5 && Math.abs(p.y - q.y) <= 1.5));
+        const after = all.map((_, i) => (i < nFill ? [] : ordered.map((__, j) => j).filter((j) => near(i, j))));
+        const next = regions[regionIdx + 1];
+        return orderHidingTravelIdx(all, cursor, after, next ? regionAnchor(next) : null).map(([i, rev]) => ({
+          pts: rev ? [...all[i]].reverse() : all[i],
+          edge: i >= nFill,
+        }));
+      })();
       // Contour rings step ~one density between loops (drawn as ordinary stitches),
       // but a region of DISCONNECTED blobs (e.g. two eyes + a nose as one object)
       // must not draw a bare connector across the open gap between them — so, like
       // the boustrophedon, contour suppresses bare travels (they route under
       // same-colour coverage or trim).
       const noBare = tatamiNoBareTravel || contourSpiral;
-      for (const sub of ordered) {
+      // Finishing edge runs (sequenced with the rows above): walk the boundary just inside the edge so the fill's
+      // row-ends are capped and the silhouette (and its end-caps) read crisp —
+      // skipped for line-art, where the satin already lands on the stroke edges.
+      // The boundary of a concave shape (a C-band's mouth) or a holed shape (a
+      // ring's counter) breaks into disjoint edge pieces; the hop BETWEEN them can
+      // cross bare fabric. Forbid a bare travel here exactly as the fill rows do, so
+      // that hop buries under the same-colour fill or trims instead of slashing a
+      // float across the open ground — the loose edge thread the swatch sewed.
+      for (const { pts: sub, edge } of sequence) {
+        if (edge) {
+          // Finishing edge run (see fillEdgeRuns), entered at its point nearest
+          // the needle (it's a closed loop), split for machine-safe length;
+          // its hops obey the same no-bare-travel rule as the rows.
+          for (const part of splitLongTravels(enterLoopNear(sub, cursor), travelMax)) {
+            const r = dropShortStitches(part);
+            addRun(runs, r, false, regionIdx, noBare);
+            if (r.length) cursor = r[r.length - 1];
+          }
+          continue;
+        }
         // De-loop AFTER the short-stitch drop as well: removing sub-minimum
         // tip stitches fuses segments into longer chords, and a chord across
         // a collapsed pile can cross rows the pre-drop pass already cleared.
@@ -1879,24 +2096,6 @@ export function generateObjectRuns(
         // colour changes still cut the thread.
         addRun(runs, r, false, regionIdx, noBare);
         if (r.length) cursor = r[r.length - 1];
-      }
-      // Finishing edge run: walk the boundary just inside the edge so the fill's
-      // row-ends are capped and the silhouette (and its end-caps) read crisp. (Skip
-      // for line-art — the satin already lands on the stroke edges; retracing the
-      // whole network boundary only adds travel.)
-      // The boundary of a concave shape (a C-band's mouth) or a holed shape (a
-      // ring's counter) breaks into disjoint edge pieces; the hop BETWEEN them can
-      // cross bare fabric. Forbid a bare travel here exactly as the fill rows do, so
-      // that hop buries under the same-colour fill or trims instead of slashing a
-      // float across the open ground — the loose edge thread the swatch sewed.
-      const edgeRuns =
-        lineArtFill || sketchStyle ? [] : orderByNearest(fillEdgeRuns(region, EDGE_RUN_STITCH_MM), cursor);
-      for (const run of edgeRuns) {
-        for (const sub of splitLongTravels(run, travelMax)) {
-          const r = dropShortStitches(sub);
-          addRun(runs, r, false, regionIdx, noBare);
-          if (r.length) cursor = r[r.length - 1];
-        }
       }
     }
   });
