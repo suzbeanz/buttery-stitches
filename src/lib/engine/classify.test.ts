@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import type { Path } from "../../types/project";
-import { classifyRegion, meanStrokeWidthMm, isSmallRoundFill } from "./classify";
+import { classifyRegion, meanStrokeWidthMm, isSmallRoundFill, splitComponents } from "./classify";
 
 /** A closed rectangle ring `w`×`h` mm at the origin. */
 function rect(w: number, h: number): Path {
@@ -116,5 +116,20 @@ describe("isSmallRoundFill (smooth satin dots)", () => {
   });
   it("a ring/frame is NOT a dot (it has a hole — medial handles it)", () => {
     expect(isSmallRoundFill([disc(10, 10, 4), disc(10, 10, 2.5)])).toBe(false);
+  });
+});
+
+describe("splitComponents — nesting judged robustly, never by one point", () => {
+  it("a hole whose FIRST vertex sits inside a tiny sliver stays a hole of the one component", () => {
+    // A leaf network: outer outline, a half-leaf hole, and the 2mm² sliver
+    // where outline and midrib meet — the hole's first vertex lies in it.
+    const outer = [{ x: 0, y: 0 }, { x: 30, y: 0 }, { x: 30, y: 12 }, { x: 0, y: 12 }];
+    const sliver = [{ x: 24, y: 5 }, { x: 26, y: 5 }, { x: 26, y: 6 }, { x: 24, y: 6 }];
+    const hole = [{ x: 25, y: 5.5 }, { x: 4, y: 3 }, { x: 4, y: 9 }];
+    const comps = splitComponents([outer, hole, sliver]);
+    // One component (the network) carrying both holes — the half-leaf was
+    // split off as a SOLID component and the leaf sewed black.
+    expect(comps).toHaveLength(1);
+    expect(comps[0]).toHaveLength(3);
   });
 });

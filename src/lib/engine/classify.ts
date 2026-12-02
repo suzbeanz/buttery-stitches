@@ -57,10 +57,25 @@ export function meanStrokeWidthMm(rings: Path[]): number {
 /** Containment depth of each ring: how many OTHER rings its first vertex sits
  *  inside. Even = outer boundary, odd = hole. */
 function ringDepths(usable: Path[]): number[] {
+  // Only a LARGER ring can contain another, and containment is judged on
+  // several points spread round the ring (a clear majority inside), never its
+  // first point alone: a floral leaf's half-hole started inside the 2mm²
+  // sliver where outline and midrib meet, counted one level deeper, split off
+  // as a solid component — and the leaf sewed solid black. Same rule as the
+  // fill path's depthsOf.
+  const areas = usable.map((r) => Math.abs(polygonArea(r)));
   return usable.map((r, i) => {
+    const step = Math.max(1, Math.floor(r.length / 9));
     let d = 0;
     for (let j = 0; j < usable.length; j++) {
-      if (j !== i && pointInsideRing(r[0], usable[j])) d++;
+      if (j === i || areas[j] <= areas[i]) continue;
+      let tested = 0;
+      let inside = 0;
+      for (let k = 0; k < r.length; k += step) {
+        tested++;
+        if (pointInsideRing(r[k], usable[j])) inside++;
+      }
+      if (inside * 3 >= tested * 2) d++;
     }
     return d;
   });
