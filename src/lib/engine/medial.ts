@@ -1,6 +1,6 @@
 import type { Path, Point } from "../../types/project";
 import { orientByDepth } from "./fill";
-import { polylineLength } from "../geometry";
+import { polylineLength, pointInRing } from "../geometry";
 import { polygonArea } from "../trace/classify";
 import { resampleByDistance } from "./resample";
 import { douglasPeucker } from "../trace/simplify";
@@ -1949,6 +1949,40 @@ export function residualRegions(rings: Path[], sewn: Path[], cellMm = 0.3, minAr
   return marchingSquares(mask, w, h)
     .map((ring) => simplify(ring.map((p) => ({ x: ox + p.x * cellMm, y: oy + p.y * cellMm })), cellMm * 0.9))
     .filter((r) => r.length >= 3 && Math.abs(polygonArea(r)) >= minArea);
+}
+
+/**
+ * {@link residualRegions} as PATCHES: each an outer contour plus the holes
+ * inside it, grouped by nesting depth. The contour tracer returns outer and
+ * hole contours alike, and filling each as its own solid flooded the open
+ * middle of any band-shaped leftover — a frame line the satin missed filled
+ * the whole page inside it with tatami (59m of thread on a framed badge).
+ * Patches below the area floor (net of holes) are dropped.
+ */
+export function residualPatches(rings: Path[], sewn: Path[], cellMm = 0.3, minAreaMm2?: number): Path[][] {
+  const contours = residualRegions(rings, sewn, cellMm, 0);
+  if (contours.length === 0) return [];
+  const area = contours.map((r) => Math.abs(polygonArea(r)));
+  const depth = contours.map((r, i) =>
+    contours.reduce((d, o, j) => d + (j !== i && area[j] > area[i] && pointInRing(r[0], o) ? 1 : 0), 0),
+  );
+  const patches = new Map<number, Path[]>();
+  contours.forEach((r, i) => {
+    if (depth[i] % 2 === 0) patches.set(i, [r]);
+  });
+  contours.forEach((r, i) => {
+    if (depth[i] % 2 === 0) return;
+    // attach the hole to the smallest outer that contains it
+    let best = -1;
+    patches.forEach((_, j) => {
+      if (area[j] > area[i] && pointInRing(r[0], contours[j]) && (best < 0 || area[j] < area[best])) best = j;
+    });
+    if (best >= 0) patches.get(best)!.push(r);
+  });
+  const minArea = minAreaMm2 ?? Math.max(2.2, (3 * cellMm) ** 2);
+  return [...patches.values()].filter(
+    (p) => Math.abs(polygonArea(p[0])) - p.slice(1).reduce((s, h) => s + Math.abs(polygonArea(h)), 0) >= minArea,
+  );
 }
 
 /** 4-connected dilation: set any empty cell with a set orthogonal neighbour. */

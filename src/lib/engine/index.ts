@@ -14,7 +14,7 @@ import { runningStitch } from "./running";
 import { autoPullCompMm, fillFromWideSatin, satinColumn } from "./satin";
 import { tatamiFill, tatamiConcaveRuns, multiBlendFill, motifFill, motifRunAlong, carvePoints, splitFillRegions, autoFillAngleForRegions, autoFillAngle, crossStitchFill, embossThrows, embossCurvesForBounds } from "./fill";
 import { contourFill } from "./contour";
-import { medialColumns, columnsFromCenterlines, satinCoverage, residualRegions, type SatinColumn } from "./medial";
+import { medialColumns, columnsFromCenterlines, satinCoverage, residualPatches, type SatinColumn } from "./medial";
 import { turningFill, flowFill, flowAlong, furFlowFill } from "./turning";
 import { guidanceFieldFill, multiAngleFill } from "./field";
 import { isSmallRoundFill, meanStrokeWidthMm, isBroadlyThick, splitComponents } from "./classify";
@@ -269,6 +269,11 @@ function convexHull(pts: Path): Path {
 function roundSpanMm(ring: Path): number {
   const b = pathsBounds([ring]);
   return b ? Math.min(b.maxX - b.minX, b.maxY - b.minY) : 0;
+}
+
+/** Net area (mm²) of a residual patch: outer ring minus its holes. */
+function patchNetArea(rings: Path[]): number {
+  return Math.abs(polygonArea(rings[0])) - rings.slice(1).reduce((s, h) => s + Math.abs(polygonArea(h)), 0);
 }
 
 /** Net area (mm²) of a fill region: outer ring minus its holes. */
@@ -1793,11 +1798,14 @@ export function generateObjectRuns(
         // mend ladder as satin patches: a thin sliver takes quiet spine runs, a
         // compact wedge takes one block — tatami rows across a tip at the
         // object grain read as a web fighting the turned rows around them.
-        for (const patch of residualRegions(region, turned, 0.2, TIP_PATCH_MIN_MM2)) {
+        for (const patchRings of residualPatches(region, turned, 0.2, TIP_PATCH_MIN_MM2)) {
+          // A holed patch (a band the satin missed) fills as a region; the
+          // single-ring mend shapes only take hole-free patches.
+          const patch = patchRings.length === 1 ? patchRings[0] : null;
           tops.push(
-            sliverMendRun(patch, stitchLength) ??
-              smallPatchSatinBlock(patch, density, fabric.pullMul) ??
-              tatamiFill([patch], fillOpts),
+            (patch && sliverMendRun(patch, stitchLength)) ??
+              (patch && smallPatchSatinBlock(patch, density, fabric.pullMul)) ??
+              tatamiFill(patchRings, fillOpts),
           );
         }
       }
@@ -1842,7 +1850,10 @@ export function generateObjectRuns(
           }
         }
       });
-      for (const patch of residualRegions(region, tops, 0.2, TIP_PATCH_MIN_MM2)) {
+      for (const patchRings of residualPatches(region, tops, 0.2, TIP_PATCH_MIN_MM2)) {
+        // A holed patch (a band the satin missed) fills as a region; the
+        // single-ring mend shapes only take hole-free patches.
+        const patch = patchRings.length === 1 ? patchRings[0] : null;
         // A LARGE residual is a locally-thick chunk the medial satin declined
         // (a fat tail, a solid ear left in the stroke network by the trace's
         // blob split). Leaving ~90mm² of declared ink bare is strictly worse
@@ -1850,13 +1861,14 @@ export function generateObjectRuns(
         // what the trace's "Ink solids" object would have done. NEVER for
         // sparkle: its bare margin around each single pass is the point.
         if (p.sparkle) break;
-        const bigPatch = Math.abs(polygonArea(patch)) > 8;
+        const bigPatch = patchNetArea(patchRings) > 8;
         const fill = bigPatch
-          ? (tatamiFill([patch], { density, angle: p.angle, stitchLength: fillStitchLength }) ??
-            sliverMendRun(patch, stitchLength, true))
-          : (sliverMendRun(patch, stitchLength) ??
-            smallPatchSatinBlock(patch, density, fabric.pullMul) ??
-            sliverMendRun(patch, stitchLength, true));
+          ? (tatamiFill(patchRings, { density, angle: p.angle, stitchLength: fillStitchLength }) ??
+            (patch && sliverMendRun(patch, stitchLength, true)))
+          : ((patch && sliverMendRun(patch, stitchLength)) ??
+            (patch && smallPatchSatinBlock(patch, density, fabric.pullMul)) ??
+            (patch && sliverMendRun(patch, stitchLength, true)) ??
+            (patch ? null : tatamiFill(patchRings, { density, angle: p.angle, stitchLength: fillStitchLength })));
         if (!fill) continue;
         for (const sub of splitLongTravels(deloopRun(fill), travelMax)) {
           const r = dropShortStitches(sub);
@@ -1931,7 +1943,10 @@ export function generateObjectRuns(
       const preSatin = tops.flatMap((run) =>
         splitLongTravels(run, travelMax).map((sub) => deloopRun(dropShortStitches(sub, minStitch))),
       );
-      for (const patch of residualRegions(region, preSatin, 0.2, TIP_PATCH_MIN_MM2)) {
+      for (const patchRings of residualPatches(region, preSatin, 0.2, TIP_PATCH_MIN_MM2)) {
+        // A holed patch (a band the satin missed) fills as a region; the
+        // single-ring mend shapes only take hole-free patches.
+        const patch = patchRings.length === 1 ? patchRings[0] : null;
         // A thin SLIVER (a curve apex's crescent, an edge-hugging trail) mends
         // with quiet running passes along its own spine — a block or tatami
         // across it sprays visible stitches against the column grain. A SMALL
@@ -1940,9 +1955,9 @@ export function generateObjectRuns(
         // keep the tatami: a block across a broad or lanky patch would throw
         // long.
         const fill =
-          sliverMendRun(patch, stitchLength) ??
-          smallPatchSatinBlock(patch, density, fabric.pullMul) ??
-          tatamiFill([patch], {
+          (patch && sliverMendRun(patch, stitchLength)) ??
+          (patch && smallPatchSatinBlock(patch, density, fabric.pullMul)) ??
+          tatamiFill(patchRings, {
             density,
             angle: fillAngle,
             stitchLength: fillStitchLength,
@@ -1992,11 +2007,14 @@ export function generateObjectRuns(
             deloopRun(dropShortStitches(sub, minStitch), region),
           ),
         );
-        for (const patch of residualRegions(region, preTops, 0.2, TIP_PATCH_MIN_MM2)) {
+        for (const patchRings of residualPatches(region, preTops, 0.2, TIP_PATCH_MIN_MM2)) {
+          // A holed patch (a band the satin missed) fills as a region; the
+          // single-ring mend shapes only take hole-free patches.
+          const patch = patchRings.length === 1 ? patchRings[0] : null;
           tops.push(
-            sliverMendRun(patch, stitchLength) ??
-              smallPatchSatinBlock(patch, density, fabric.pullMul) ??
-              tatamiFill([patch], {
+            (patch && sliverMendRun(patch, stitchLength)) ??
+              (patch && smallPatchSatinBlock(patch, density, fabric.pullMul)) ??
+              tatamiFill(patchRings, {
                 density,
                 angle: fillAngle,
                 stitchLength: fillStitchLength,

@@ -370,3 +370,28 @@ describe("travel between a face's pieces is hidden, not laid across the finished
     }
   });
 });
+
+describe("a line-art FRAME never floods the page it frames", () => {
+  it("two thin frame bands (rings all wound alike, as traced) sew as lines — no stitch in the middle", () => {
+    // The traced frame-edge badge's navy network, verbatim: outer band ~0.7mm,
+    // inner band ~0.35mm, plus two fragments of the "EST" lettering.
+    const traced: [number, number][][] = [[[4, 15.5], [96, 15.5], [96, 84.5], [4, 84.5]], [[4.69, 16.19], [95.2, 16.04], [95.31, 83.66], [4.8, 83.81]], [[6.64, 18.14], [93.36, 18.14], [93.36, 81.86], [6.64, 81.86]], [[6.99, 18.48], [93.12, 18.66], [92.99, 81.63], [6.86, 81.45]], [[40.23, 24.18], [40.23, 25.1], [37.98, 24.93], [37.68, 25.31], [37.87, 25.85], [38.28, 26.1], [38.94, 26.37], [39.65, 26.62], [40.22, 26.8], [40.45, 26.87], [40.45, 28.55], [39.59, 29.3], [37.98, 29.41], [36.43, 28.9], [36.43, 28.09], [38.9, 28.38], [39.23, 27.88], [36.55, 26.25], [36.43, 24.87], [36.63, 24.65], [37.09, 24.22], [37.64, 23.89], [38.16, 23.85], [38.84, 23.91], [39.51, 24.02], [40.02, 24.13]], [[31.49, 24.01], [35.17, 24.18], [34.99, 25.05], [32.87, 25.05], [32.87, 25.96], [34.88, 25.96], [35.11, 26.54], [34.88, 27], [33.04, 27], [32.87, 28.09], [35.11, 28.27], [35.34, 28.84], [35.11, 29.3], [31.49, 29.13]]];
+    const paths: Path[] = traced.map((r) => r.map(([x, y]) => ({ x, y })));
+    const project: Project = {
+      ...createEmptyProject(),
+      widthMm: 100,
+      heightMm: 100,
+      colors: [{ id: "n", rgb: [20, 33, 61] }],
+      objects: [
+        { id: "f", name: "Navy outline", type: "fill", colorId: "n", paths, params: { fillStyle: "satin", lineArt: true, density: 0.4, underlay: true }, visible: true },
+      ],
+    };
+    const st = generateDesign(project).filter((s) => !s.jump);
+    // The leftover-patch mend traced band contours as separate solids and
+    // tatami-filled the whole page inside the frame (15k stitches, 57m).
+    // (away from the frame and from the two letter fragments up at y 24–30)
+    const inside = st.filter((s) => s.x > 12 && s.x < 88 && s.y > 34 && s.y < 76);
+    expect(inside.length).toBe(0);
+    expect(st.length).toBeLessThan(4000);
+  });
+});
