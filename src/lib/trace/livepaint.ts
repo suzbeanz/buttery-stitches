@@ -346,8 +346,63 @@ export function downsampleForDetection(imageData: ImageData): {
   return img;
 }
 
+/** {@link downsampleForDetection} keeping each block's DARKEST opaque pixel
+ *  instead of one sampled corner, so a 1px hairline stays a continuous line. */
+function downsampleDarkest(imageData: ImageData): Raster {
+  const maxDim = Math.max(imageData.width, imageData.height);
+  if (maxDim <= 300) return imageData;
+  const stride = Math.ceil(maxDim / 300);
+  const W = Math.max(1, Math.floor(imageData.width / stride));
+  const H = Math.max(1, Math.floor(imageData.height / stride));
+  const src = imageData.data;
+  const out = new Uint8ClampedArray(W * H * 4);
+  for (let j = 0; j < H; j++)
+    for (let i = 0; i < W; i++) {
+      let best = (j * stride * imageData.width + i * stride) * 4;
+      let bestLum = Infinity;
+      for (let dy = 0; dy < stride; dy++)
+        for (let dx = 0; dx < stride; dx++) {
+          const so = ((j * stride + dy) * imageData.width + i * stride + dx) * 4;
+          if (src[so + 3] < 128) continue;
+          const l = lumOf(src[so], src[so + 1], src[so + 2]);
+          if (l < bestLum) [bestLum, best] = [l, so];
+        }
+      out.set(src.subarray(best, best + 4), (j * W + i) * 4);
+    }
+  return { width: W, height: H, data: out };
+}
+
+/** Thin-ink test for the hairline retry: almost no ink survives two erosions. */
+const HAIRLINE_MAX_SURVIVOR = 0.05;
+/** Below this ink share (point-sampled) there is no drawing to retry. */
+const HAIRLINE_MIN_INK = 0.004;
+
 export function detectLineArt(imageData: ImageData): LineArtDetection {
-  const img: Raster = downsampleForDetection(imageData);
+  const first = detectLineArtOn(downsampleForDetection(imageData));
+  if (first.isLineArt) return first;
+  // HAIRLINE drawings (1px pen lines) point-sample into scattered dots at
+  // detection size: no connected network, so the test fails and the Standard
+  // trace then despeckles every line away — a leaf-and-spiral drawing came out
+  // EMPTY. When the first pass saw only hairline-thin ink that wasn't
+  // connected (or too little of it), look again keeping each block's darkest
+  // pixel, which keeps the lines whole. Other art never reaches this retry.
+  const s = first.stats;
+  // (A pass stopped by the ink floor never measured thinness — retry it too;
+  // the second pass's own network and thinness tests still decide.)
+  const hairline =
+    s.opaqueFraction >= 0.05 &&
+    s.meanInkLum <= INK_MEAN_LUM_MAX &&
+    ((s.inkFraction >= HAIRLINE_MIN_INK && s.inkFraction < INK_MIN_FRACTION) ||
+      (s.erosionSurvivor2 <= HAIRLINE_MAX_SURVIVOR && s.largestInkShare < 0.5));
+  if (!hairline) return first;
+  const second = detectLineArtOn(downsampleDarkest(imageData), true);
+  return second.isLineArt ? second : first;
+}
+
+/** `hairlineRetry`: a drawing of SEPARATE pen strokes (a spiral beside a
+ *  stem and its leaves) is line art too when every stroke is hairline-thin,
+ *  so the one-big-network requirement is waived on that pass. */
+function detectLineArtOn(img: Raster, hairlineRetry = false): LineArtDetection {
   const { width: W, height: H, data } = img;
   const { ink, opaque, meanLum, inkCount, opaqueCount } = inkMask(img);
 
@@ -372,7 +427,9 @@ export function detectLineArt(imageData: ImageData): LineArtDetection {
   // floral outline, a colouring page, a scanned sketch — is only 2.5–5% ink;
   // the old 5% floor rejected every one before the network test ran, and the
   // Standard trace then filled their petals solid black.
-  if (opaqueFraction < 0.05 || inkFraction < INK_MIN_FRACTION || inkFraction > 0.4 || meanLum > INK_MEAN_LUM_MAX)
+  // (The hairline retry keeps only the no-drawing floor: a sparse pen drawing
+  // is ~1–2% ink even with its lines kept whole.)
+  if (opaqueFraction < 0.05 || inkFraction < (hairlineRetry ? HAIRLINE_MIN_INK : INK_MIN_FRACTION) || inkFraction > 0.4 || meanLum > INK_MEAN_LUM_MAX)
     return fail({});
 
   // Network test: linework is one big connected component, and it's THIN —
@@ -383,7 +440,8 @@ export function detectLineArt(imageData: ImageData): LineArtDetection {
   const eroded2 = eroded(ink, W, H, 2);
   for (let p = 0; p < W * H; p++) if (eroded2[p]) survivors++;
   const erosionSurvivor2 = inkCount ? survivors / inkCount : 1;
-  if (largestInkShare < 0.5 || erosionSurvivor2 > 0.45)
+  const network = largestInkShare >= 0.5 || (hairlineRetry && erosionSurvivor2 <= HAIRLINE_MAX_SURVIVOR);
+  if (!network || erosionSurvivor2 > 0.45)
     return fail({ largestInkShare, erosionSurvivor2 });
 
   // Faces: enclosed regions between lines, flat in color.
@@ -498,8 +556,21 @@ export function livePaintObjects(
   const pxArea = mmPerPx * mmPerPx; // mm² of one working pixel
   const factor = Math.max(1, Math.round(opts.mmPerPx / mmPerPx));
 
-  const { ink, meanLum, inkRgb, inkCount, opaqueCount } = inkMask(img);
-  if (opaqueCount === 0 || inkCount / Math.max(1, opaqueCount) < INK_MIN_FRACTION || meanLum > INK_MEAN_LUM_MAX) {
+  const mask = inkMask(img);
+  const { meanLum, inkRgb, inkCount, opaqueCount } = mask;
+  // HAIRLINE art (1px pen lines): the anti-aliased strokes break up in the ink
+  // mask and trace as scattered dashes. When almost no ink survives two
+  // erosions, thicken it by a pixel first so every stroke stays continuous.
+  let ink = mask.ink;
+  if (inkCount > 0) {
+    let survivors = 0;
+    const e2 = eroded(ink, W, H, 2);
+    for (let p = 0; p < W * H; p++) if (e2[p]) survivors++;
+    if (survivors / inkCount <= HAIRLINE_MAX_SURVIVOR) ink = dilated(ink, W, H, 1);
+  }
+  // Detection (or the user) already chose line art; this floor only rules out
+  // an empty page — a hairline drawing is ~1% ink at full resolution.
+  if (opaqueCount === 0 || inkCount / Math.max(1, opaqueCount) < HAIRLINE_MIN_INK || meanLum > INK_MEAN_LUM_MAX) {
     return { colors: [], objects: [] }; // no dark linework — nothing to live-paint
   }
 

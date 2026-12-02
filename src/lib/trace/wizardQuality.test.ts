@@ -397,3 +397,29 @@ describe("unrollArcBand — arched text becomes a level strip for OCR", () => {
     });
   }
 });
+
+describe("hairline drawings (1px pen lines) are line art, not an empty trace", () => {
+  // 800×800 white page; 1px dark-grey pen strokes, SEPARATE pieces: two circles
+  // (a spiral's turns), a stem, and two leaf outlines beside it.
+  const near = (d: number) => Math.abs(d) < 0.6;
+  const img = raster(800, 800, (x, y) => {
+    const ring = (cx: number, cy: number, r: number) => near(Math.hypot(x - cx, y - cy) - r);
+    const leaf = (cx: number, cy: number) => near(Math.hypot((x - cx) / 2.4, y - cy) - 30);
+    const ink = ring(160, 160, 40) || ring(160, 160, 90) || (near(x - 420) && y > 150 && y < 750) || leaf(560, 300) || leaf(280, 520);
+    return ink ? [70, 70, 70] : [255, 255, 255];
+  });
+  it("is detected as line art", () => {
+    // Point-sampled at detection size the lines became dots and the separate
+    // strokes failed the one-network test; the Standard trace then dropped all.
+    expect(detectLineArt(img as unknown as ImageData).isLineArt).toBe(true);
+  });
+  it("live paint traces every stroke (continuous, across the whole drawing)", () => {
+    const r = livePaintObjects(img as unknown as ImageData, 2, { mmPerPx: 0.115, removeBackground: true });
+    const ink = r.objects.find((o) => o.params.lineArt);
+    expect(ink, "an ink-line object").toBeDefined();
+    const xs = ink!.paths.flat().map((p) => p.x), ys = ink!.paths.flat().map((p) => p.y);
+    // spans from the left circle (x≈70px) to the right leaf (x≈632px)
+    expect((Math.max(...xs) - Math.min(...xs)) / 0.115).toBeGreaterThan(500);
+    expect((Math.max(...ys) - Math.min(...ys)) / 0.115).toBeGreaterThan(600);
+  });
+});
