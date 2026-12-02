@@ -33,6 +33,8 @@ export interface InkPiece {
   /** Stroke width for pieces that carry their column's measurement (used by the
    *  caller to decide underlay); the router itself ignores it. */
   widthMm?: number;
+  /** sewn as satin (else a bean retrace) — the per-pen decision. */
+  satin?: boolean;
 }
 
 /** Nav-graph sampling pitch along centerlines (mm). */

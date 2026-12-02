@@ -965,6 +965,39 @@ const LINE_ART_MIN_RENDER_MM = 0.8;
  *  hairline reads bold and dark instead of a single weak pass. */
 const LINE_ART_BEAN_REPEATS = 3;
 
+/** Strokes within this width ratio of a drawing's typical stroke are the
+ *  SAME PEN and share one satin-vs-bean decision. */
+const LINE_ART_SAME_PEN_RATIO = 1.8;
+
+/**
+ * Satin or bean per line-art stroke, decided per PEN, not per stroke: a
+ * drawing's 3px lines measure ~0.35mm straight but ~0.6mm on a diagonal
+ * (anti-aliasing), straddling LINE_ART_SATIN_MIN_MM — one diagonal of an X
+ * sewed as a heavy satin bar beside a thin bean partner. Strokes within
+ * LINE_ART_SAME_PEN_RATIO of the length-weighted median width take the
+ * median's decision; a genuinely different weight (a 0.3mm whisker beside
+ * 1.1mm outlines) keeps its own.
+ */
+function lineArtSatinDecisions(cols: SatinColumn[]): boolean[] {
+  const own = cols.map((c) => c.widthMm >= LINE_ART_SATIN_MIN_MM);
+  if (cols.length < 2) return own;
+  const byWidth = cols.map((c) => ({ w: c.widthMm, len: polylineLength(c.centerline) })).sort((a, b) => a.w - b.w);
+  const total = byWidth.reduce((s, x) => s + x.len, 0);
+  let acc = 0;
+  let median = byWidth[byWidth.length - 1].w;
+  for (const x of byWidth) {
+    acc += x.len;
+    if (acc >= total / 2) {
+      median = x.w;
+      break;
+    }
+  }
+  const penSatin = median >= LINE_ART_SATIN_MIN_MM;
+  return cols.map((c, i) =>
+    c.widthMm <= median * LINE_ART_SAME_PEN_RATIO && c.widthMm >= median / LINE_ART_SAME_PEN_RATIO ? penSatin : own[i],
+  );
+}
+
 /** Arc length of a polyline (mm). */
 function polylineLength(line: Point[]): number {
   let s = 0;
@@ -1627,19 +1660,20 @@ export function generateObjectRuns(
         // redundancy and coverage gates keep judging the measured geometry
         // (flooring the rails there dropped whole branches: cov 0.99 -> 0.92).
         const widen = (c: SatinColumn): Point[] => widenThrows(c, LINE_ART_MIN_RENDER_MM);
-        tops = keep.map((c) =>
+        const satinStroke = lineArtSatinDecisions(keep);
+        tops = keep.map((c, i) =>
           p.sparkle
             ? // SPARKLE: one sparse pass down the centerline, always — the fur
               // mode's highlight streaks are light single strokes glinting over
               // the coat, never a bean retrace or a solid satin bar.
               runningStitch(c.centerline, stitchLength, true)
-            : c.widthMm < LINE_ART_SATIN_MIN_MM
+            : !satinStroke[i]
               ? beanPath(runningStitch(c.centerline, stitchLength, true), LINE_ART_BEAN_REPEATS)
               : widen(c),
         );
         tatamiNoBareTravel = true; // a fill: order for shortest travel, never slash a bare gap
         lineArtFill = true;
-        lineArtPieces = keep.map((c, i) => ({ top: tops[i], centerline: c.centerline, widthMm: c.widthMm }));
+        lineArtPieces = keep.map((c, i) => ({ top: tops[i], centerline: c.centerline, widthMm: c.widthMm, satin: satinStroke[i] }));
       } else {
         const runMax = RUNNING_COLUMN_MM;
         // Hairlines sew as a BEAN retrace (forward/back/forward), not a single
@@ -1844,7 +1878,7 @@ export function generateObjectRuns(
       };
       lineArtPieces.forEach((pc, i) => {
         push(topByComp, labels[i], { ...pc, top: deloopRun(pc.top, region) });
-        if (p.underlay && !motifMode && !p.sparkle && (pc.widthMm ?? 0) >= LINE_ART_SATIN_MIN_MM) {
+        if (p.underlay && !motifMode && !p.sparkle && pc.satin) {
           for (const run of columnUnderlay(pc.centerline, pc.widthMm!, weight, underlayType)) {
             push(ulByComp, labels[i], { top: run, centerline: pc.centerline });
           }

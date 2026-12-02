@@ -395,3 +395,41 @@ describe("a line-art FRAME never floods the page it frames", () => {
     expect(st.length).toBeLessThan(4000);
   });
 });
+
+describe("line art: one satin-vs-bean decision per PEN, not per stroke", () => {
+  it("both diagonals of an X drawn with one pen sew the same way", () => {
+    // A 0.35mm box with an X inside; the diagonals trace a little wider
+    // (~0.6mm, anti-aliasing), straddling the 0.55mm satin threshold — one
+    // diagonal sewed as a heavy satin bar, the other as a thin bean.
+    const band = (a: { x: number; y: number }, b: { x: number; y: number }, w: number): Path => {
+      const dx = b.x - a.x, dy = b.y - a.y, L = Math.hypot(dx, dy);
+      const nx = (-dy / L) * (w / 2), ny = (dx / L) * (w / 2);
+      return [{ x: a.x + nx, y: a.y + ny }, { x: b.x + nx, y: b.y + ny }, { x: b.x - nx, y: b.y - ny }, { x: a.x - nx, y: a.y - ny }];
+    };
+    const paths: Path[] = [
+      band({ x: 10, y: 10 }, { x: 40, y: 10 }, 0.35),
+      band({ x: 10, y: 40 }, { x: 40, y: 40 }, 0.35),
+      band({ x: 10, y: 10 }, { x: 10, y: 40 }, 0.35),
+      band({ x: 40, y: 10 }, { x: 40, y: 40 }, 0.35),
+      band({ x: 12, y: 12 }, { x: 38, y: 38 }, 0.62),
+      band({ x: 38, y: 12 }, { x: 12, y: 38 }, 0.48),
+    ];
+    const project: Project = {
+      ...createEmptyProject(),
+      widthMm: 100,
+      heightMm: 100,
+      colors: [{ id: "k", rgb: [10, 10, 10] }],
+      objects: [{ id: "x", name: "Ink lines", type: "fill", colorId: "k", paths, params: { fillStyle: "satin", lineArt: true, density: 0.4 }, visible: true }],
+    };
+    const st = generateDesign(project).filter((s) => !s.jump && !s.underlay);
+    // Stitches near each diagonal (away from the centre crossing and the box).
+    const nearDiag = (sign: 1 | -1) =>
+      st.filter((s) => {
+        const u = s.x - 25, v = s.y - 25;
+        const off = sign > 0 ? Math.abs(u - v) / Math.SQRT2 : Math.abs(u + v) / Math.SQRT2;
+        return off < 0.8 && Math.hypot(u, v) > 4 && Math.hypot(u, v) < 15;
+      }).length;
+    const a = nearDiag(1), b = nearDiag(-1);
+    expect(Math.max(a, b) / Math.max(1, Math.min(a, b))).toBeLessThan(1.6);
+  });
+});
