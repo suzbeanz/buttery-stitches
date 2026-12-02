@@ -652,6 +652,21 @@ describe("AutoDigitizeDialog (wizard)", () => {
     expect(vi.mocked(imageDataToObjects)).not.toHaveBeenCalled();
   });
 
+  it("the shade-overlap choice is visible: a magnified diagram changes with Subtle / Deep", async () => {
+    // Synthetic users found the Subtle and Deep previews pixel-identical — the
+    // 0.6mm difference is a third of a pixel at preview scale.
+    vi.mocked(detectFurArt).mockReturnValue(FUR_ART_YES);
+    renderDialog();
+    await waitForTrace();
+    const diagram = () => screen.getByRole("img", { name: /Shade overlap/ });
+    fireEvent.click(screen.getByRole("button", { name: "Subtle" }));
+    const subtle = Number(diagram().getAttribute("data-overlap-px"));
+    fireEvent.click(screen.getByRole("button", { name: "Deep" }));
+    const deep = Number(diagram().getAttribute("data-overlap-px"));
+    expect(deep - subtle).toBeGreaterThanOrEqual(10); // 0.6mm × 20 = 12px apart
+    expect(diagram().getAttribute("aria-label")).toMatch(/1\.2 mm/);
+  });
+
   it("Line art WINS when both detections fire (outlined shaded art is line art first)", async () => {
     vi.mocked(detectLineArt).mockReturnValue(LINE_ART_YES);
     vi.mocked(detectFurArt).mockReturnValue(FUR_ART_YES);

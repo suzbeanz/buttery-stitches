@@ -968,10 +968,14 @@ export default function AutoDigitizeDialog({
                     </button>
                   ))}
                 </div>
-                <p className="mt-1 text-[11px] text-navy/80">
-                  How far each darker shade tucks under the next — Deep hides seams on loose knits,
-                  Subtle keeps thin locks light.
-                </p>
+                <div className="mt-1 flex items-start gap-2">
+                  <OverlapDiagram overlapMm={furOverlap} />
+                  <p className="text-[11px] text-navy/80">
+                    How far each darker shade tucks under the next — Deep hides seams on loose knits,
+                    Subtle keeps thin locks light. The difference is under a millimetre, so it shows in
+                    the sew-out, not in the preview above; the close-up shows it 20× enlarged.
+                  </p>
+                </div>
               </div>
             )}
           </div>
@@ -1383,6 +1387,31 @@ function StepBtn({
  *  stitch look belongs to the studio's Stitch view). Drawing flat polygons
  *  instead of running the whole engine per keystroke also makes every toggle
  *  instant, on phones too. A veil dims it while a fresh trace is in flight. */
+/** Fur shade overlap, magnified: a darker shade band tucking under the next
+ *  lighter one by `overlapMm`, drawn 20× life size so Subtle / Standard / Deep
+ *  differ visibly (at preview scale the difference is a third of a pixel). */
+function OverlapDiagram({ overlapMm }: { overlapMm: number }) {
+  const PX_PER_MM = 20;
+  const ov = overlapMm * PX_PER_MM;
+  const band = 30;
+  return (
+    <svg
+      width={band * 2 + 8}
+      height={30}
+      viewBox={`0 0 ${band * 2 + 8} 30`}
+      role="img"
+      aria-label={`Shade overlap ${overlapMm} mm, shown 20 times enlarged`}
+      data-overlap-px={ov}
+      className="shrink-0 rounded-sm border border-ink/20 bg-white"
+    >
+      {/* darker shade (sewn first) runs on under the lighter one */}
+      <rect x={4} y={6} width={band + ov / 2} height={18} fill="#7a4a2a" />
+      <rect x={4 + band - ov / 2} y={6} width={band + ov / 2} height={18} fill="#d9a066" fillOpacity={0.85} />
+      <line x1={4 + band - ov / 2} x2={4 + band + ov / 2} y1={27} y2={27} stroke="#173A7A" strokeWidth={1.5} />
+    </svg>
+  );
+}
+
 /** Row spacing (mm) the preview hatches an open fill with — a little wider
  *  than the real rows so the open look reads at thumbnail size. */
 const PREVIEW_OPEN_ROW_MM = 1.6;
