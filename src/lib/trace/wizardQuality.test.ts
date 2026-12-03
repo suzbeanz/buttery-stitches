@@ -457,3 +457,28 @@ describe("shape snapping never turns a small letter into a primitive", () => {
     expect(recognizeShape(ring, snapTolMm(ring))?.kind).toBe("circle");
   });
 });
+
+describe("line-art colour suggestion counts patches drawn INSIDE a face", () => {
+  it("an outlined orange face with darker stripes (no outline of their own) suggests the stripe colour too", () => {
+    // 600×600 white page; a black-outlined orange disc with three darker
+    // orange stripes painted inside it, and a black-outlined pink nose.
+    const img = raster(600, 600, (x, y) => {
+      const d = Math.hypot(x - 300, y - 300);
+      const dn = Math.hypot(x - 300, y - 380);
+      const e1 = Math.hypot(x - 230, y - 300), e2 = Math.hypot(x - 370, y - 300);
+      if (Math.abs(d - 200) < 5 || Math.abs(dn - 30) < 4 || Math.abs(e1 - 28) < 4 || Math.abs(e2 - 28) < 4) return [40, 30, 25];
+      if (dn < 30) return [247, 166, 183];
+      if (e1 < 28 || e2 < 28) return [255, 255, 255];
+      if (d < 200) {
+        for (const sx of [250, 300, 350]) if (Math.abs(x - sx) < 10 && y > 140 && y < 230) return [217, 119, 43];
+        return [244, 162, 89];
+      }
+      return [255, 255, 255];
+    });
+    const la = detectLineArt(img as unknown as ImageData);
+    expect(la.isLineArt).toBe(true);
+    // orange, stripe orange, pink, eye white + ink = 5 (the stripes, drawn
+    // without an outline, were never counted: 4)
+    expect(la.suggestedColors).toBe(5);
+  });
+});

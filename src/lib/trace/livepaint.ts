@@ -492,6 +492,37 @@ function detectLineArtOn(img: Raster, hairlineRetry = false): LineArtDetection {
     // red mouth is a fraction of a percent of the pixels and is still a thread.
     faceColors.push({ rgb: [s.r / s.n, s.g / s.n, s.b / s.n], w: s.n });
   });
+  // Colour PATCHES inside a face — a kitten's darker forehead stripes, a
+  // blush — have no outline of their own, so the face's mean colour hides
+  // them and the suggestion came out short (3 for a 5-colour kitten: the
+  // stripes merged into the fur). Count connected clumps far from their
+  // face's mean that survive one erosion (the 1px anti-alias fringe along
+  // every ink line does not).
+  const faceMean = sums.map((s) => (s.n ? [s.r / s.n, s.g / s.n, s.b / s.n] : null));
+  const patchMask = new Uint8Array(W * H);
+  for (let p = 0; p < W * H; p++) {
+    const id = labels[p];
+    if (id < 0 || touchesBorder[id] || counts[id] < minFacePx || !opaque[p]) continue;
+    const m = faceMean[id];
+    if (!m) continue;
+    const o = p * 4;
+    if ((data[o] - m[0]) ** 2 + (data[o + 1] - m[1]) ** 2 + (data[o + 2] - m[2]) ** 2 > FACE_PURE_DIST2) patchMask[p] = 1;
+  }
+  const patchCore = eroded(patchMask, W, H, 1);
+  const { labels: pLabels, counts: pCounts } = labelComponents(patchCore, W, H, 1);
+  const pSums = pCounts.map(() => [0, 0, 0]);
+  for (let p = 0; p < W * H; p++) {
+    const k = pLabels[p];
+    if (k < 0) continue;
+    const o = p * 4;
+    pSums[k][0] += data[o];
+    pSums[k][1] += data[o + 1];
+    pSums[k][2] += data[o + 2];
+  }
+  pCounts.forEach((c, k) => {
+    if (c < Math.max(3, minFacePx / 4)) return;
+    faceColors.push({ rgb: [pSums[k][0] / c, pSums[k][1] / c, pSums[k][2] / c], w: c });
+  });
   const faceFlatness = flatW ? flatSum / flatW : 255;
   // A drawing made of THIN lines only (two erosions leave almost nothing) is
   // line art even when it encloses just one or two faces — a leaf outline, a
