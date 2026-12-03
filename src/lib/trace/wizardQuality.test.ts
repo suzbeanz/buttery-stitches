@@ -1,6 +1,6 @@
 import { describe, it, expect } from "vitest";
 import { quantizeImage, sampleStride, borderBackgroundColor, type RasterImage } from "./quantize";
-import { recognizeShape } from "./recognize";
+import { recognizeShape, snapTolMm } from "./recognize";
 import { otsuThreshold, prepareLineForOcr, cleanOcrText, readingMatchesGlyphs, unrollArcBand } from "./ocrPrep";
 import { applyManualText, detectTextClusters, type ManualTextResult } from "./manualText";
 import { imageDataToObjects, livePaintObjects, detectLineArt, suggestColorCount } from "./index";
@@ -428,5 +428,32 @@ describe("the wizard traces uploads at a resolution that keeps 1px detail", () =
   it("caps at ≥1000px, not 512 (where hairline drawings traced to nothing and whiskers vanished)", async () => {
     const { MAX_TRACE_DIM_PX } = await import("../image");
     expect(MAX_TRACE_DIM_PX).toBeGreaterThanOrEqual(1000);
+  });
+});
+
+describe("shape snapping never turns a small letter into a primitive", () => {
+  // A 5mm-tall "D" outline (straight stem, round bowl) — within a FIXED 1mm
+  // of an ellipse, so "GOODS" traced as "GOOOS".
+  const D: Path = [];
+  for (let i = 0; i <= 16; i++) {
+    const a = -Math.PI / 2 + (i / 16) * Math.PI;
+    D.push({ x: 10 + 2.5 * Math.cos(a), y: 10 + 2.5 * Math.sin(a) });
+  }
+  D.push({ x: 9.2, y: 12.5 }, { x: 8.8, y: 12.1 }, { x: 8.8, y: 7.9 }, { x: 9.2, y: 7.5 });
+  it("a 5mm D keeps its straight stem", () => {
+    expect(recognizeShape(D, 1.0)?.kind, "the old fixed 1mm snapped it").toBe("ellipse");
+    const tol = snapTolMm(D);
+    expect(tol).toBeLessThan(0.3);
+    const rec = recognizeShape(D, tol);
+    expect(rec?.kind === "ellipse" || rec?.kind === "circle").toBe(false);
+  });
+  it("a 40mm traced circle still snaps clean", () => {
+    const ring: Path = [];
+    for (let i = 0; i < 64; i++) {
+      const a = (i / 64) * 2 * Math.PI;
+      const wobble = 0.25 * Math.sin(i * 7);
+      ring.push({ x: 50 + (20 + wobble) * Math.cos(a), y: 50 + (20 + wobble) * Math.sin(a) });
+    }
+    expect(recognizeShape(ring, snapTolMm(ring))?.kind).toBe("circle");
   });
 });

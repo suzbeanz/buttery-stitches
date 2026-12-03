@@ -6,7 +6,7 @@ import { pathsBounds } from "../geometry";
 import { rgbToLab } from "../thread/match";
 import { seamTrap } from "../boolean";
 import { stackSmallFeatures } from "./stack";
-import { recognizeShape } from "./recognize";
+import { recognizeShape, snapTolMm } from "./recognize";
 import { quantizeImage } from "./quantize";
 import { downsampleForDetection } from "./livepaint";
 
@@ -357,7 +357,7 @@ export function furObjects(
       // DETAILS get their primitives back: the fur trace disables shape-snap
       // globally (a lock must never become an ellipse), but an eye or a nose
       // IS a crisp primitive and looks lumpy without it.
-      return { ...o, paths: o.paths.map((r) => recognizeShape(r, 1.0)?.ring ?? r) };
+      return { ...o, paths: o.paths.map((r) => recognizeShape(r, snapTolMm(r))?.ring ?? r) };
     }
     return o;
   });

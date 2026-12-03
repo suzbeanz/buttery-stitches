@@ -5,7 +5,7 @@ import { makeObjectFromPaths } from "../objects";
 import { pathsBounds, type Bounds } from "../geometry";
 import { douglasPeucker, refineTracedRing } from "./simplify";
 import { polygonArea, polygonPerimeter } from "./classify";
-import { recognizeShape } from "./recognize";
+import { recognizeShape, snapTolMm } from "./recognize";
 import { idealizeDesign } from "./idealize";
 import {
   quantizeImage,
@@ -306,7 +306,7 @@ export function tracedataToObjects(
     // This is what kills the "shakily drawn" look regardless of the detail preset.
     const straighten = (r: Path) => refineTracedRing(r, straightenTolMm);
     const clean = (r: Path) =>
-      shapeSnap ? (recognizeShape(r, 1.0)?.ring ?? straighten(r)) : straighten(r);
+      shapeSnap ? (recognizeShape(r, snapTolMm(r))?.ring ?? straighten(r)) : straighten(r);
     const fillRings: Path[] = [];
     const strokeRings: Path[] = [];
     // Suspected page-background rings (the halo gate below) go into their OWN

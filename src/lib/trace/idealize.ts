@@ -1,6 +1,6 @@
 import type { EmbObject, Path, Point } from "../../types/project";
 import { polygonArea } from "./classify";
-import { recognizeShape } from "./recognize";
+import { recognizeShape, snapTolMm } from "./recognize";
 
 /**
  * Design-level idealization — the "smart" half of Image-Trace-grade tracing. After
@@ -167,7 +167,7 @@ export function unifyCircles(objects: EmbObject[]): EmbObject[] {
   const found: { oi: number; ri: number; c: Point; r: number }[] = [];
   objects.forEach((o, oi) =>
     o.paths.forEach((ring, ri) => {
-      const rec = recognizeShape(ring, 1.0);
+      const rec = recognizeShape(ring, snapTolMm(ring));
       if (rec && rec.kind === "circle") {
         const c = centroidOf(rec.ring);
         found.push({ oi, ri, c, r: Math.hypot(rec.ring[0].x - c.x, rec.ring[0].y - c.y) });

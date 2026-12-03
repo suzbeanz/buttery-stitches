@@ -163,6 +163,27 @@ function makeRect(c: Point, hw: number, hh: number, rot: number): Path {
   return corners.map(([x, y]) => ({ x: c.x + x * cs - y * sn, y: c.y + x * sn + y * cs }));
 }
 
+/** Shape-snap tolerance relative to the shape's size (see snapTolMm). */
+const SNAP_REL_TOL = 0.04;
+
+/**
+ * Tolerance (mm) for snapping a traced ring to a primitive: `capMm` for big
+ * shapes, but never more than SNAP_REL_TOL of the ring's size. A fixed 1mm is
+ * 20% of a 5mm letter — a D's outline fit an ellipse within it, so "GOODS"
+ * traced as "GOOOS" and a B's outer became an O. A 40mm circle still snaps at
+ * the full 1mm; a 10mm one at 0.4mm (traced circles sit well inside that).
+ */
+export function snapTolMm(ring: Path, capMm = 1.0): number {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const p of ring) {
+    if (p.x < minX) minX = p.x;
+    if (p.y < minY) minY = p.y;
+    if (p.x > maxX) maxX = p.x;
+    if (p.y > maxY) maxY = p.y;
+  }
+  return Math.min(capMm, SNAP_REL_TOL * Math.max(maxX - minX, maxY - minY));
+}
+
 /**
  * Recognize a closed ring as a clean primitive, or return null. `tolMm` is the
  * mean allowed deviation of the outline from the fitted shape (default 0.6 mm).
