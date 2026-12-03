@@ -423,3 +423,10 @@ describe("hairline drawings (1px pen lines) are line art, not an empty trace", (
     expect((Math.max(...ys) - Math.min(...ys)) / 0.115).toBeGreaterThan(600);
   });
 });
+
+describe("the wizard traces uploads at a resolution that keeps 1px detail", () => {
+  it("caps at ≥1000px, not 512 (where hairline drawings traced to nothing and whiskers vanished)", async () => {
+    const { MAX_TRACE_DIM_PX } = await import("../image");
+    expect(MAX_TRACE_DIM_PX).toBeGreaterThanOrEqual(1000);
+  });
+});

@@ -6,8 +6,16 @@
 /**
  * Decode an image File and return its pixels as ImageData, downscaled so the
  * longest side is at most `maxDim` (keeps tracing fast and memory sane).
+ *
+ * 1024, not 512: at 512 a 100mm design is traced at ~0.2mm per pixel, and
+ * 1px detail melted into the page — a hairline pen drawing traced to
+ * NOTHING, a cartoon kitten lost its whiskers — while the wizard itself asks
+ * for 700px+ uploads. At 1024 an 800px upload traces at its own resolution
+ * (≈1.6× the trace time, well under a second for flat art).
  */
-export async function loadImageData(file: File, maxDim = 512): Promise<ImageData> {
+export const MAX_TRACE_DIM_PX = 1024;
+
+export async function loadImageData(file: File, maxDim = MAX_TRACE_DIM_PX): Promise<ImageData> {
   const url = URL.createObjectURL(file);
   try {
     const img = await new Promise<HTMLImageElement>((resolve, reject) => {

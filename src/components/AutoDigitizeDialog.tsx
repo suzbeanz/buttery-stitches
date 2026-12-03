@@ -209,7 +209,15 @@ export default function AutoDigitizeDialog({
   const goNext = () => goTo((Math.min(lastStep, step + 1)) as WizardStep);
   const goBack = () => setStep((Math.max(0, step - 1)) as WizardStep);
 
-  const previewUrl = useMemo(() => URL.createObjectURL(file), [file]);
+  // Created and revoked by the SAME effect: a useMemo'd URL revoked by an
+  // effect cleanup broke the preview whenever the effect re-ran (React's
+  // dev double-mount revoked it under the still-loading <img>).
+  const [previewUrl, setPreviewUrl] = useState<string | null>(null);
+  useEffect(() => {
+    const u = URL.createObjectURL(file);
+    setPreviewUrl(u);
+    return () => URL.revokeObjectURL(u);
+  }, [file]);
   // Source image as a canvas + the SAME mm mapping the trace uses, so cluster
   // quads (mm) can be cropped back out of the image for thumbnails.
   const srcCanvas = useMemo(() => {
@@ -234,7 +242,6 @@ export default function AutoDigitizeDialog({
       offsetY: (hoop.hMm - imageData.height * mmPerPx) / 2,
     };
   }, [imageData, hoop]);
-  useEffect(() => () => URL.revokeObjectURL(previewUrl), [previewUrl]);
 
   useEffect(() => {
     let alive = true;
@@ -740,7 +747,7 @@ export default function AutoDigitizeDialog({
                 </span>
               ) : (
                 // eslint-disable-next-line jsx-a11y/img-redundant-alt
-                <img src={previewUrl} alt="Image to digitize" className="max-h-full max-w-full object-contain" />
+                previewUrl ? <img src={previewUrl} alt="Image to digitize" className="max-h-full max-w-full object-contain" /> : null
               )}
             </div>
           </figure>
