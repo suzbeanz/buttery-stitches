@@ -34,6 +34,7 @@ import { THREAD_CHARTS } from "../lib/thread/catalog";
 import { pathsBounds, type Bounds } from "../lib/geometry";
 import { tooSmallTextRows } from "../lib/trace/smallDetail";
 import { recolorThread } from "../lib/trace/colorname";
+import { isLightThread } from "../lib/thread/match";
 import { polygonArea } from "../lib/trace/classify";
 import { styleObject, SKETCH_DENSITY, STITCH_STYLE_OPTIONS, type StitchStyle } from "../lib/stitchStyle";
 import { priorityDefaults, applyPriorityParams, type DigitizePriority } from "../lib/digitizePriority";
@@ -1544,6 +1545,14 @@ function DigitizePreview({
         }
         ctx.fillStyle = fillStyle;
         ctx.fill("evenodd");
+        // A LIGHT thread (white lettering on a dark patch's removed
+        // background) is invisible on the white preview — a white star and
+        // "NORTH" previewed as an empty box. Edge it faintly so it reads.
+        if (c && isLightThread(c.rgb)) {
+          ctx.strokeStyle = "rgba(23,58,122,0.45)";
+          ctx.lineWidth = 1;
+          ctx.stroke();
+        }
       }
     };
     draw();

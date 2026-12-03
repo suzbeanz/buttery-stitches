@@ -191,3 +191,14 @@ describe("consolidateFringeColors respects the colour budget", () => {
     expect(out3.colors.length).toBeGreaterThanOrEqual(3);
   });
 });
+
+describe("isLightThread — the wizard preview edges threads that vanish on white", () => {
+  it("white and cream are light; mid tones and darks are not", async () => {
+    const { isLightThread } = await import("./match");
+    expect(isLightThread([255, 255, 255])).toBe(true);
+    expect(isLightThread([246, 239, 203])).toBe(true); // cream
+    expect(isLightThread([241, 222, 139])).toBe(false); // butter yellow reads on white
+    expect(isLightThread([200, 200, 200])).toBe(false);
+    expect(isLightThread([23, 58, 122])).toBe(false);
+  });
+});

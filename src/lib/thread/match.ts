@@ -65,3 +65,9 @@ export function matchColorsToChart(colors: ThreadColor[], chart: ThreadChart): T
     return { ...c, rgb: [...t.rgb] as RGB, brand: t.brand, code: t.code, name: t.name };
   });
 }
+
+/** Thread light enough to vanish on a white preview (luma > 225 of 255):
+ *  white lettering, cream highlights. The wizard's preview edges these. */
+export function isLightThread([r, g, b]: RGB): boolean {
+  return 0.2126 * r + 0.7152 * g + 0.0722 * b > 225;
+}
