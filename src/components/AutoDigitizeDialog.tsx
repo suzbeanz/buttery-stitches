@@ -1687,6 +1687,35 @@ function ClusterThumb({
     }
     if (!ctx) return;
     ctx.imageSmoothingQuality = "high";
+    if (cluster.arc) {
+      // ARCHED text: show the band unrolled into a straight line — the same
+      // strip the reader sees — so the spelling check isn't against a curve
+      // with half the badge's circle in the corner.
+      try {
+        const sg = src.getContext("2d");
+        if (sg) {
+          const pxPerMm = (H * dpr) / (cluster.heightMm * 1.4);
+          const strip = unrollArcBand(
+            sg.getImageData(0, 0, src.width, src.height),
+            map,
+            { heightMm: cluster.heightMm, lengthMm: cluster.lengthMm, arc: cluster.arc },
+            pxPerMm,
+            cluster.heightMm * 0.2,
+          );
+          const sw2 = Math.min(110, Math.round(strip.width / dpr));
+          canvas.width = Math.round(sw2 * dpr);
+          canvas.style.width = `${sw2}px`;
+          const tmp = document.createElement("canvas");
+          tmp.width = strip.width;
+          tmp.height = strip.height;
+          tmp.getContext("2d")?.putImageData(new ImageData(strip.data as Uint8ClampedArray<ArrayBuffer>, strip.width, strip.height), 0, 0);
+          ctx.drawImage(tmp, 0, 0, canvas.width, canvas.height);
+          return;
+        }
+      } catch {
+        // fall through to the plain crop
+      }
+    }
     ctx.drawImage(src, sx, sy, sw, sh, 0, 0, W * dpr, H * dpr);
   }, [cluster, src, map]);
   if (!src || !map) return null;
