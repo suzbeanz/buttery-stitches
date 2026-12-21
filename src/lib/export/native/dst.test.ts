@@ -163,3 +163,18 @@ describe("encodeDst", () => {
     expect(la![1]).toContain("Bad Label");
   });
 });
+
+describe("DST/EXP/T01 start at the design centre", () => {
+  it("the DST header extents are symmetric about the start point", async () => {
+    const { exportToBytes } = await import("../index");
+    // A 60×30mm design anchored at the corner (the plan's own layout).
+    const plan = { blocks: [{ rgb: 0x203040, cmds: [["s", 0, 0], ["s", 600, 0], ["s", 600, 300], ["s", 0, 300], ["s", 0, 0]] as PlanCmd[] }] };
+    const bytes = await exportToBytes(plan as StitchPlan, { format: "dst" });
+    const header = new TextDecoder().decode(bytes.slice(0, 512));
+    const field = (k: string) => Number(header.match(new RegExp(`${k}:\\s*(\\d+)`))![1]);
+    // Corner-anchored files read -X 0 / +X 600: the design sat 30mm off centre.
+    expect(Math.abs(field("\\+X") - field("-X"))).toBeLessThanOrEqual(1);
+    expect(Math.abs(field("\\+Y") - field("-Y"))).toBeLessThanOrEqual(1);
+    expect(field("\\+X")).toBeGreaterThan(290);
+  });
+});

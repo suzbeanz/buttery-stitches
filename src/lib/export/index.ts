@@ -171,6 +171,34 @@ export function anchorBlocks(blocks: PlanBlock[]): PlanBlock[] {
   }));
 }
 
+/** Translate a plan so its bounding-box CENTRE is at (0,0). DST, EXP and
+ *  T01 store moves relative to the needle's start, and commercial files start
+ *  at the design centre — an operator centres the needle in the hoop and
+ *  presses start. Corner-anchored, every design landed 35–40mm off centre on
+ *  a Tajima-style machine. (PES stays corner-anchored: Brother machines
+ *  centre a PES themselves, and pro PES files are laid out all-positive.) */
+export function centerPlan(plan: StitchPlan): StitchPlan {
+  let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
+  for (const b of plan.blocks)
+    for (const c of b.cmds) {
+      if (c[0] !== "s" && c[0] !== "j") continue;
+      if (c[1] < minX) minX = c[1];
+      if (c[1] > maxX) maxX = c[1];
+      if (c[2] < minY) minY = c[2];
+      if (c[2] > maxY) maxY = c[2];
+    }
+  if (!Number.isFinite(minX)) return plan;
+  const dx = Math.round((minX + maxX) / 2), dy = Math.round((minY + maxY) / 2);
+  if (dx === 0 && dy === 0) return plan;
+  return {
+    ...plan,
+    blocks: plan.blocks.map((b) => ({
+      ...b,
+      cmds: b.cmds.map((c) => (c[0] === "s" || c[0] === "j" ? [c[0], c[1] - dx, c[2] - dy] : c)),
+    })),
+  };
+}
+
 /**
  * Largest single stitch/jump delta a format tolerates, in 1/10 mm. DST and EXP
  * use Tajima ternary encoding capped at 12.1 mm (121 units); the binary-coded
@@ -280,7 +308,7 @@ export async function exportToBytes(
   // STOPs encode as colour-change records, the reference DST convention.
   if (format === "dst") {
     onStage?.("ready");
-    return encodeDst(splitPlanForFormat(plan, "dst"), { label: name });
+    return encodeDst(splitPlanForFormat(centerPlan(plan), "dst"), { label: name });
   }
 
   // Native PES version 1 — the format the user's Brother machine reads. Same
@@ -298,7 +326,7 @@ export async function exportToBytes(
   // sew-equivalent to pyembroidery's write_exp. STOPs encode as colour changes.
   if (format === "exp") {
     onStage?.("ready");
-    return encodeExp(splitPlanForFormat(plan, "exp"));
+    return encodeExp(splitPlanForFormat(centerPlan(plan), "exp"));
   }
 
   // Native T01 — always: pyembroidery 1.5.1 has no T01 writer, and the format
@@ -307,7 +335,7 @@ export async function exportToBytes(
   // DST-family color-change pause.
   if (format === "t01") {
     onStage?.("ready");
-    return encodeT01(splitPlanForFormat(plan, "t01"));
+    return encodeT01(splitPlanForFormat(centerPlan(plan), "t01"));
   }
 
   // Split any over-long stitch/jump for the target format before serializing,
