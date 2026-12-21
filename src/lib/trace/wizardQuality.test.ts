@@ -510,3 +510,31 @@ describe("shape snapping never pushes the edge far off the artwork", () => {
     expect(recognizeShape(ring, snapTolMm(ring))?.kind).toBe("rectangle");
   });
 });
+
+describe("a shape sitting inside another colour sews ON TOP of it", () => {
+  it("a logo's blue letter inside the yellow field traces after the yellow, the blue band before it", () => {
+    // Blue band ring around a yellow field; a blue "O" (ring) sits in the
+    // field. Band and letter share the thread, so they traced as ONE object
+    // sewn before the yellow — whose edges and travel then lay over the O.
+    const BLUE: [number, number, number] = [29, 63, 143];
+    const img = raster(600, 600, (x, y) => {
+      const d = Math.hypot(x - 300, y - 300);
+      const o = Math.hypot(x - 300, y - 330);
+      if (d >= 220 && d < 270) return BLUE;
+      if (d < 220) return o >= 40 && o < 70 ? BLUE : [242, 194, 48];
+      return [255, 255, 255];
+    });
+    const { colors, objects } = imageDataToObjects(img as unknown as ImageData, 2, { mmPerPx: 0.15, removeBackground: true, detail: "balanced" });
+    const blue = colors.find((c) => c.rgb[2] > 120)!.id;
+    const yellowIdx = objects.findIndex((o) => o.colorId !== blue);
+    const spanX = (o: (typeof objects)[number]) => {
+      const xs = o.paths.flat().map((p) => p.x);
+      return Math.max(...xs) - Math.min(...xs);
+    };
+    const letter = objects.findIndex((o) => o.colorId === blue && spanX(o) < 25);
+    const band = objects.findIndex((o) => o.colorId === blue && spanX(o) > 60);
+    expect(letter, "the O is its own object").toBeGreaterThanOrEqual(0);
+    expect(band).toBeLessThan(yellowIdx);
+    expect(letter).toBeGreaterThan(yellowIdx);
+  });
+});

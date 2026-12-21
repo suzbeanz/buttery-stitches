@@ -21,7 +21,7 @@ import {
   BLEND_SEGMENT_MAX_DIST2,
   type RGB,
 } from "./quantize";
-import { stackSmallFeatures } from "./stack";
+import { stackSmallFeatures, liftEnclosedRegions } from "./stack";
 import { nameForRgb } from "./colorname";
 import { weldSliverGaps } from "./weld";
 
@@ -507,7 +507,7 @@ export function tracedataToObjects(
   // primitive would undo the expansion. Stacking runs first (a filled hole
   // needs no underlap), then the remaining boundaries get the underlap.
   if (opts.underlap === false) return { colors, objects: ordered, tooSmall };
-  return { colors, objects: stackSmallFeatures(ordered), tooSmall };
+  return { colors, objects: stackSmallFeatures(liftEnclosedRegions(ordered)), tooSmall };
 }
 
 /** A traced region thinner than this (mean width, mm) is line-art (a stroke), not
