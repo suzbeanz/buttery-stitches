@@ -683,6 +683,58 @@ function circlePath(cx: number, cy: number, r: number, stepMm = 0.8): Point[] {
 /** Straight-snap a centerline to its exact chord when every point sits within
  *  the (regularize-scaled) tolerance of it. Shared by pass 1 and the annulus
  *  clipper (whose leftover tails deserve the same treatment). */
+/** A turn at least this sharp (degrees, measured over CORNER_WIN_MM either
+ *  side) is a CORNER that splits a centerline into separate strokes. */
+const CORNER_SPLIT_DEG = 60;
+const CORNER_WIN_MM = 1.5;
+
+/** Split an open centerline at its hard corners (see CORNER_SPLIT_DEG). */
+function splitAtCorners(path: Point[]): Point[][] {
+  if (path.length < 3) return [path];
+  const dir = (i: number, sign: 1 | -1): [number, number] | null => {
+    let d = 0, j = i;
+    while (j + sign >= 0 && j + sign < path.length && d < CORNER_WIN_MM) {
+      d += Math.hypot(path[j + sign].x - path[j].x, path[j + sign].y - path[j].y);
+      j += sign;
+    }
+    if (j === i || d < CORNER_WIN_MM * 0.6) return null; // too close to an end to judge
+    const dx = (path[j].x - path[i].x) * sign, dy = (path[j].y - path[i].y) * sign;
+    const l = Math.hypot(dx, dy) || 1;
+    return [dx / l, dy / l];
+  };
+  const turn = path.map((_, i) => {
+    const a = dir(i, -1), b = dir(i, 1);
+    return a && b ? (Math.acos(Math.max(-1, Math.min(1, a[0] * b[0] + a[1] * b[1]))) * 180) / Math.PI : 0;
+  });
+  // One cut per corner: the sharpest vertex of each run of sharp vertices
+  // lying within one measuring window of each other (a simplified path's
+  // two bottom corners are ADJACENT vertices but 12mm apart — two corners).
+  const cuts: number[] = [];
+  for (let i = 1; i < path.length - 1; i++) {
+    if (turn[i] < CORNER_SPLIT_DEG) continue;
+    let k = i;
+    while (
+      k + 1 < path.length - 1 &&
+      turn[k + 1] >= CORNER_SPLIT_DEG &&
+      Math.hypot(path[k + 1].x - path[k].x, path[k + 1].y - path[k].y) <= CORNER_WIN_MM
+    )
+      k++;
+    let best = i;
+    for (let m = i; m <= k; m++) if (turn[m] > turn[best]) best = m;
+    cuts.push(best);
+    i = k;
+  }
+  if (!cuts.length) return [path];
+  const out: Point[][] = [];
+  let start = 0;
+  for (const c of cuts) {
+    out.push(path.slice(start, c + 1));
+    start = c;
+  }
+  out.push(path.slice(start));
+  return out;
+}
+
 function maybeStraightSnap(center: Point[], regularize: boolean): Point[] {
   if (center.length <= 2) return center;
   const a = center[0];
@@ -794,20 +846,37 @@ export function medialColumns(rings: Path[], opts: MedialOptions): SatinColumn[]
     // Clean the centerline: drop the pixel staircase, then smooth it. Regularized
     // line-art gets a stiffer low-pass on top — a cartoon stroke's undulation is
     // trace noise, and the pen line a digitizer would draw through it is smooth.
-    let center = smoothPath(douglasPeucker(raw, cellMm * 1.2), { maxSegmentMm: 0.8 });
-    if (center.length < 2) continue;
-    if (opts.regularize && center.length > 2 && polylineLength(center) >= REGULARIZE_MIN_BRANCH_MM) {
-      center = lowPassPath(center, REGULARIZE_SMOOTH_MM, loop);
+    // Corners are found on the simplified path BEFORE smoothing: smoothPath
+    // rounds a 90° corner over millimetres, and no turn survives it.
+    const simplified = douglasPeucker(raw, cellMm * 1.2);
+    if (simplified.length < 2) continue;
+    // CORNER SPLIT (before any low-pass): a branch that turns a hard corner —
+    // a window frame's left side, bottom and right side came out as ONE
+    // U-shaped branch — is several strokes. Smoothed whole, the regularizer
+    // cut both corners, the centerline drifted ~1.7mm into the window (the
+    // outline "sagged"), and its width measured 0.14mm so it sewed as a thin
+    // run. Each side becomes its own column; junction mends close the corner.
+    // Only for REGULARIZED centerlines (line art, lettering): their stiff
+    // low-pass is what cuts a corner; other skeletons (turned fills, plain
+    // satin) keep their corners whole and their proven geometry.
+    const pieces = loop || !opts.regularize ? [simplified] : splitAtCorners(simplified);
+    for (const piece of pieces) {
+      if (pieces.length > 1 && polylineLength(piece) < MIN_BRANCH_MM) continue;
+      let center = smoothPath(piece, { maxSegmentMm: 0.8 });
+      if (center.length < 2) continue;
+      if (opts.regularize && center.length > 2 && polylineLength(center) >= REGULARIZE_MIN_BRANCH_MM) {
+        center = lowPassPath(center, REGULARIZE_SMOOTH_MM, loop);
+      }
+      // STRAIGHT-SNAP: a branch whose every point lies within a trace-noise bow
+      // of its own end-to-end chord IS a straight stroke (a ladder rail segment,
+      // a rung, a window bar) — replace it with the exact chord so the satin lies
+      // dead straight. Endpoints are preserved, so junction meeting points don't
+      // move; loops and genuinely curved branches (which bow far past the
+      // tolerance) are untouched. Regularized line-art snaps more eagerly (the
+      // allowance grows with the chord): a long wavy rail is a straight bar.
+      if (!loop) center = maybeStraightSnap(center, !!opts.regularize);
+      prepped.push({ center, loop, straight: center.length === 2 });
     }
-    // STRAIGHT-SNAP: a branch whose every point lies within a trace-noise bow
-    // of its own end-to-end chord IS a straight stroke (a ladder rail segment,
-    // a rung, a window bar) — replace it with the exact chord so the satin lies
-    // dead straight. Endpoints are preserved, so junction meeting points don't
-    // move; loops and genuinely curved branches (which bow far past the
-    // tolerance) are untouched. Regularized line-art snaps more eagerly (the
-    // allowance grows with the chord): a long wavy rail is a straight bar.
-    if (!loop) center = maybeStraightSnap(center, !!opts.regularize);
-    prepped.push({ center, loop, straight: center.length === 2 });
   }
 
   // Pass 1⅛ — split chained branches at CONTESTED junction kinks. In a Y the
