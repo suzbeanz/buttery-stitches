@@ -26,6 +26,14 @@ describe("DesignCheck", () => {
     expect(onExport).toHaveBeenCalledTimes(1);
   });
 
+  it("reports the design's STITCHED size, not the canvas/hoop size", () => {
+    // A 20mm line on a 100mm canvas read "3.94 × 3.94 in" — the canvas.
+    seedReady();
+    render(<DesignCheck onClose={() => {}} />);
+    expect(screen.queryByText(/3\.94 × 3\.94 in|100 × 100 mm/)).toBeNull();
+    expect(screen.getByText(/^(2\d × \d+ mm|0\.[78]\d × 0\.\d+ in)$/)).toBeTruthy();
+  });
+
   it("does not offer Export now for an empty design", () => {
     resetStores(createEmptyProject());
     render(<DesignCheck onClose={() => {}} onExport={() => {}} />);

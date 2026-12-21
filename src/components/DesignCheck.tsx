@@ -56,10 +56,12 @@ export default function DesignCheck({
   const empty = visible === 0;
   const ready = !empty && warnings.length === 0;
 
+  // The STITCHED size, not the canvas: every design read "3.94 × 3.94 in"
+  // (the hoop) whatever its real 55–80mm extent.
   const dims =
     rulerUnit === "inch"
-      ? `${mmToInch(project.widthMm).toFixed(2)} × ${mmToInch(project.heightMm).toFixed(2)} in`
-      : `${project.widthMm.toFixed(0)} × ${project.heightMm.toFixed(0)} mm`;
+      ? `${mmToInch(info.widthMm).toFixed(2)} × ${mmToInch(info.heightMm).toFixed(2)} in`
+      : `${info.widthMm.toFixed(0)} × ${info.heightMm.toFixed(0)} mm`;
 
   return createPortal(
     // Portaled to <body> — mounted in the top bar, where an ancestor scroll
