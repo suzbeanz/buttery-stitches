@@ -163,6 +163,10 @@ function makeRect(c: Point, hw: number, hh: number, rot: number): Path {
   return corners.map(([x, y]) => ({ x: c.x + x * cs - y * sn, y: c.y + x * sn + y * cs }));
 }
 
+/** No outline point may sit further than this many snap tolerances from the
+ *  fitted primitive (see recognizeShape). */
+const WORST_DEV_TOL_MUL = 2;
+
 /** Shape-snap tolerance relative to the shape's size (see snapTolMm). */
 const SNAP_REL_TOL = 0.04;
 
@@ -190,6 +194,12 @@ export function snapTolMm(ring: Path, capMm = 1.0): number {
  */
 export function recognizeShape(ring: Path, tolMm = 0.6): Recognized | null {
   if (ring.length < 4) return null;
+  // WORST-POINT cap for every primitive: the fits below judge MEAN distance
+  // (2× tolMm for a rectangle), and a bulging quadrilateral — arched top and
+  // bottom, slanted sides — averaged inside that while its edges sat 6mm off:
+  // the snapped rectangle sewed fill 3–6mm past the artwork. A real traced
+  // primitive is within a fraction of a millimetre everywhere.
+  const worst = WORST_DEV_TOL_MUL * tolMm;
   const open = dist(ring[0], ring[ring.length - 1]) < 1e-6 ? ring.slice(0, -1) : ring.slice();
   if (open.length < 4) return null;
   const c = centroid(open);
@@ -300,7 +310,7 @@ export function recognizeShape(ring: Path, tolMm = 0.6): Recognized | null {
     if (cornerDist < rc * 0.25) continue;
     const rrect = makeRoundedRect(B.cb, B.a, B.b, rc, rots[bi]);
     const cap = Math.min(tolMm * 1.4, minorB * 0.3);
-    if (fitsWithin(samples, rrect, cap, cap * 0.9)) {
+    if (fitsWithin(samples, rrect, cap, cap * 0.9, worst)) {
       return { kind: "roundedRect", ring: rrect, angleDeg: (rots[bi] * 180) / Math.PI };
     }
   }
@@ -312,7 +322,7 @@ export function recognizeShape(ring: Path, tolMm = 0.6): Recognized | null {
     if (B.a < 0.5 || B.b < 0.5 || B.fillRatio <= 0.9) continue;
     const minorB = Math.min(B.a, B.b);
     const rect = makeRect(B.cb, B.a, B.b, rots[bi]);
-    if (fitsWithin(samples, rect, Math.min(tolMm * 2, minorB * 0.6))) {
+    if (fitsWithin(samples, rect, Math.min(tolMm * 2, minorB * 0.6), undefined, worst)) {
       return { kind: "rectangle", ring: rect, angleDeg: (rots[bi] * 180) / Math.PI };
     }
   }
@@ -350,7 +360,7 @@ export function recognizeShape(ring: Path, tolMm = 0.6): Recognized | null {
       // bows out by ~0.19·radius — a fixed mm tolerance is far too loose on a tiny
       // feature (an eye), so it gets mis-snapped to a pentagon. Capping at a small
       // fraction of the radius rejects the blob while still accepting true polygons.
-      if (fitsWithin(samples, ringP, Math.min(tolMm * 2.2, mr * 0.06))) {
+      if (fitsWithin(samples, ringP, Math.min(tolMm * 2.2, mr * 0.06), undefined, worst)) {
         return { kind: "polygon", ring: ringP, angleDeg: (rot0 * 180) / Math.PI };
       }
     }
@@ -362,7 +372,7 @@ export function recognizeShape(ring: Path, tolMm = 0.6): Recognized | null {
   if (fillRatio > 0.7 && fillRatio < 0.86 && (a / b > 1.08 || b / a > 1.08)) {
     const ell = makeEllipse(cb, a, b, rot);
     const cap = Math.min(tolMm * 1.6, minor * 0.35);
-    if (fitsWithin(samples, ell, cap, cap * 0.9)) {
+    if (fitsWithin(samples, ell, cap, cap * 0.9, worst)) {
       return { kind: "ellipse", ring: ell, angleDeg: (rot * 180) / Math.PI };
     }
   }
@@ -387,7 +397,7 @@ export function recognizeShape(ring: Path, tolMm = 0.6): Recognized | null {
  *  distance because only the mid-sides deviate — but those deviations run over
  *  a millimetre, and the snapped ellipse bulges visibly past the artwork. A
  *  true primitive fits everywhere, so its p90 stays near zero. */
-function fitsWithin(samples: Path, candidate: Path, tol: number, tolP90?: number): boolean {
+function fitsWithin(samples: Path, candidate: Path, tol: number, tolP90?: number, maxDev?: number): boolean {
   const dists: number[] = [];
   let sum = 0;
   for (const p of samples) {
@@ -401,6 +411,7 @@ function fitsWithin(samples: Path, candidate: Path, tol: number, tolP90?: number
     dists.push(best);
   }
   if (sum / samples.length > tol) return false;
+  if (maxDev !== undefined && Math.max(...dists) > maxDev) return false;
   if (tolP90 !== undefined) {
     dists.sort((x, y) => x - y);
     if (dists[Math.floor(dists.length * 0.9)] > tolP90) return false;

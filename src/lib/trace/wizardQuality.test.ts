@@ -482,3 +482,31 @@ describe("line-art colour suggestion counts patches drawn INSIDE a face", () => 
     expect(la.suggestedColors).toBe(5);
   });
 });
+
+describe("shape snapping never pushes the edge far off the artwork", () => {
+  it("a quadrilateral with ARCHED top/bottom and slanted sides is not snapped to its rectangle", () => {
+    // 76×64mm: top and bottom bow ~4.6mm, sides lean 2.3mm — the mean
+    // distance to the box stays under the old 2mm gate, the worst is ~6mm.
+    const ring: Path = [];
+    const q = (t: number, a: [number, number], c: [number, number], b: [number, number]) => ({
+      x: (1 - t) ** 2 * a[0] + 2 * (1 - t) * t * c[0] + t * t * b[0],
+      y: (1 - t) ** 2 * a[1] + 2 * (1 - t) * t * c[1] + t * t * b[1],
+    });
+    for (let i = 0; i < 40; i++) ring.push(q(i / 40, [9, 14], [46, 4.6], [83, 14]));
+    for (let i = 0; i < 40; i++) ring.push({ x: 83 + (2.3 * i) / 40, y: 14 + (64 * i) / 40 });
+    for (let i = 0; i < 40; i++) ring.push(q(i / 40, [85.3, 78], [46, 87.4], [6.9, 78]));
+    for (let i = 0; i < 40; i++) ring.push({ x: 6.9 + (2.1 * i) / 40, y: 78 - (64 * i) / 40 });
+    const rec = recognizeShape(ring, snapTolMm(ring));
+    expect(rec?.kind).not.toBe("rectangle");
+    expect(rec?.kind).not.toBe("roundedRect");
+  });
+  it("a traced (lightly jittered) rectangle still snaps", () => {
+    const ring: Path = [];
+    const j = (i: number) => 0.12 * Math.sin(i * 3.7);
+    for (let i = 0; i < 40; i++) ring.push({ x: 10 + (60 * i) / 40, y: 10 + j(i) });
+    for (let i = 0; i < 30; i++) ring.push({ x: 70 + j(i), y: 10 + (40 * i) / 30 });
+    for (let i = 0; i < 40; i++) ring.push({ x: 70 - (60 * i) / 40, y: 50 + j(i) });
+    for (let i = 0; i < 30; i++) ring.push({ x: 10 + j(i), y: 50 - (40 * i) / 30 });
+    expect(recognizeShape(ring, snapTolMm(ring))?.kind).toBe("rectangle");
+  });
+});
