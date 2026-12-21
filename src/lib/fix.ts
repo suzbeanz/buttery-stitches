@@ -258,9 +258,13 @@ function broadFillStyle(rings: EmbObject["paths"]): "contour" | undefined {
   // down each stem), so a word of bold type looks far cleaner as a solid tatami
   // fill. Count the disjoint OUTER rings (not nested in another); more than one
   // means a multi-shape object → tatami.
-  const outers = usable.filter(
-    (r) => !usable.some((o) => o !== r && polygonArea(o) > polygonArea(r) && inRing(centroidOf(r), o)),
-  );
+  // OUTER = nested at EVEN depth. "Not inside any bigger ring" missed an
+  // island sitting in a hole: a logo's "O" and "A" inside the shield band's
+  // opening counted as part of one band, the object went CONTOUR, and the
+  // letters sewed as running-stitch spirals beside their satin K and V.
+  const depthOf = (r: (typeof usable)[number]) =>
+    usable.filter((o) => o !== r && polygonArea(o) > polygonArea(r) && inRing(centroidOf(r), o)).length;
+  const outers = usable.filter((r) => depthOf(r) % 2 === 0);
   if (outers.length >= 2) return undefined;
   // Use the LARGEST ring as the outer boundary (traced rings aren't area-sorted).
   const outer = usable.reduce((a, b) => (polygonArea(b) > polygonArea(a) ? b : a));

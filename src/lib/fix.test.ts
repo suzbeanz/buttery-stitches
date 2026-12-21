@@ -61,6 +61,23 @@ describe("fixObjectStitches", () => {
     expect(one.params.fillStyle).toBe("contour");
   });
 
+  it("a band with a LETTER sitting in its opening is multi-shape — not contour", () => {
+    // A shield band (100mm frame) with an "O" (ring + counter) inside its
+    // opening, in the same thread. The O is nested in the band's outer ring
+    // AND its hole — depth 2, a separate shape — but was counted as part of the
+    // band, so the whole object went contour and the letter sewed as a spiral.
+    const sq = (cx: number, cy: number, h: number): Path => [
+      { x: cx - h, y: cy - h },
+      { x: cx + h, y: cy - h },
+      { x: cx + h, y: cy + h },
+      { x: cx - h, y: cy + h },
+    ];
+    const logo = fixObjectStitches(
+      makeObjectFromPaths("fill", [sq(50, 50, 50), sq(50, 50, 40), sq(50, 60, 6), sq(50, 60, 3)], "c1"),
+    );
+    expect(logo.params.fillStyle).toBeUndefined();
+  });
+
   it("leaves a jagged organic band unset, not contour (no topographic scribble)", () => {
     // A traced photo/fur region: a wildly jagged outline (very low circularity)
     // that wraps a hole. The thin-wall test alone would call it a band → contour,
