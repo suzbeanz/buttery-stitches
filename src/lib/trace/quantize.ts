@@ -1119,6 +1119,14 @@ const CONSOLIDATE_AREA_CAP_PX = 20000;
  *  face, a logo mark) stays put no matter how small — so consolidation cleans up
  *  fragmentation without erasing the details a viewer actually reads. */
 const CONSOLIDATE_MERGE_DIST2 = 150 * 150;
+/** …but an island at least CONSOLIDATE_FLECK_MAX_PX big only merges into a
+ *  surround within this distance. A tiny fleck (a few dozen pixels, below
+ *  sewable size at trace resolution) is noise whatever its shade; a bigger
+ *  island in its own colour is drawn on purpose — an owl's seven light-brown
+ *  chevrons on its tan belly (~290px each, ~77 apart on this metric) melted
+ *  away under the 150 radius. Input art is flat (never photos). */
+const CONSOLIDATE_FEATURE_MERGE_DIST2 = 60 * 60;
+const CONSOLIDATE_FLECK_MAX_PX = 64;
 
 /**
  * Merge small same-color islands into their surrounding color, in place. Labels
@@ -1179,9 +1187,13 @@ function consolidateRegions(labels: Int16Array, width: number, height: number, p
     let bestN = -1;
     for (const [l, c] of count) {
       const d = dist2(palette[l], mine[0], mine[1], mine[2]);
-      if (d <= CONSOLIDATE_MERGE_DIST2 && c > bestN) { bestN = c; best = l; }
+      const radius2 = pixels.length < CONSOLIDATE_FLECK_MAX_PX ? CONSOLIDATE_MERGE_DIST2 : CONSOLIDATE_FEATURE_MERGE_DIST2;
+      if (d <= radius2 && c > bestN) { bestN = c; best = l; }
     }
     if (best < 0) continue; // no similar-enough surround → keep this feature
     for (const k of pixels) labels[k] = best; // grow the surrounding color over it
   }
 }
+
+/** Exposed for unit tests only. */
+export { consolidateRegions as _consolidateRegions };

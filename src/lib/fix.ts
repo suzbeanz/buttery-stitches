@@ -93,6 +93,14 @@ function ringMeanWidthMm(r: Path): number {
  *  fill is this thin, so nothing legitimate is lost. */
 const SLIVER_MEAN_W_MM = 0.5;
 
+/** A ring whose bounding box is at most 3:1 — compact, not a sliver. */
+function isCompactRing(r: Path): boolean {
+  const b = pathsBounds([r]);
+  if (!b) return false;
+  const w = b.maxX - b.minX, h = b.maxY - b.minY;
+  return Math.min(w, h) > 0 && Math.max(w, h) <= 3 * Math.min(w, h);
+}
+
 /** Strip sub-thread sliver rings out of a fill. Returns null when nothing real
  *  remains (the whole object was trace fringe). Speck-drop handles tiny blobs;
  *  this handles LONG-but-thin junk the area test can't see. */
@@ -108,7 +116,10 @@ function dropSliverRings(o: EmbObject): EmbObject | null {
   // reported ready. The lettering engine floors thin strokes itself.
   if (o.text || (o.satinCenterlines && o.satinCenterlines.length > 0)) return o;
   if (o.type !== "fill" || o.paths.length === 0) return o;
-  const real = o.paths.filter((r) => ringMeanWidthMm(r) >= SLIVER_MEAN_W_MM);
+  // Only ELONGATED rings can be slivers: a compact one (an owl's 1.4mm ear
+  // dot, traced as a small square, measured 0.4999mm mean width) is a drawn
+  // detail — tiny blobs are isSpeck's call, not this filter's.
+  const real = o.paths.filter((r) => ringMeanWidthMm(r) >= SLIVER_MEAN_W_MM || isCompactRing(r));
   if (real.length === o.paths.length) return o;
   if (real.length === 0) return null;
   return { ...o, paths: real };

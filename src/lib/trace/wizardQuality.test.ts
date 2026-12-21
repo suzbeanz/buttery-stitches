@@ -1,4 +1,6 @@
 import { describe, it, expect } from "vitest";
+import { createEmptyProject } from "../project";
+import { fixStitches } from "../fix";
 import { quantizeImage, sampleStride, borderBackgroundColor, type RasterImage } from "./quantize";
 import { recognizeShape, snapTolMm } from "./recognize";
 import { otsuThreshold, prepareLineForOcr, cleanOcrText, readingMatchesGlyphs, unrollArcBand } from "./ocrPrep";
@@ -536,5 +538,34 @@ describe("a shape sitting inside another colour sews ON TOP of it", () => {
     expect(letter, "the O is its own object").toBeGreaterThanOrEqual(0);
     expect(band).toBeLessThan(yellowIdx);
     expect(letter).toBeGreaterThan(yellowIdx);
+  });
+});
+
+describe("small drawn details survive the trace and Clean up", () => {
+  it("consolidation keeps a drawn shade-mark (~300px) but still melts a 36px fleck", async () => {
+    const { _consolidateRegions } = await import("./quantize");
+    // Label map: a tan field (0) with an owl-chevron-sized island (1, 20×15px)
+    // of a darker tan-brown — ~77 apart on the clustering metric, mostly
+    // lightness — and a 6×6 fleck (2). The 150 radius melted the chevrons.
+    const W = 600, H = 600;
+    const labels = new Int16Array(W * H);
+    for (let y = 60; y < 75; y++) for (let x = 60; x < 80; x++) labels[y * W + x] = 1;
+    for (let y = 440; y < 446; y++) for (let x = 440; x < 446; x++) labels[y * W + x] = 2;
+    const palette: [number, number, number][] = [[232, 201, 154], [176, 122, 66], [150, 120, 90]];
+    _consolidateRegions(labels, W, H, palette);
+    expect(labels[67 * W + 70]).toBe(1); // the mark keeps its colour
+    expect(labels[442 * W + 442]).toBe(0); // the fleck melts into the field
+  });
+  it("a 1.4mm dot traced as a small square is not stripped as a sliver", () => {
+    // Its mean width (2A/P) lands at ~0.5mm — the sliver cut — but it is a
+    // compact dot, not long thin fringe.
+    const dot: Path = [{ x: 10, y: 10 }, { x: 10.58, y: 10.58 }, { x: 10, y: 11.16 }, { x: 9.42, y: 10.58 }];
+    const big: Path = [{ x: 0, y: 0 }, { x: 40, y: 0 }, { x: 40, y: 40 }, { x: 0, y: 40 }];
+    const project = { ...createEmptyProject(), objects: [
+      { id: "b", name: "Body", type: "fill", colorId: "c", paths: [big], params: {}, visible: true },
+      { id: "d", name: "Dots", type: "fill", colorId: "k", paths: [dot, dot.map((p) => ({ x: p.x + 20, y: p.y }))], params: {}, visible: true },
+    ] } as unknown as Parameters<typeof fixStitches>[0];
+    const fixed = fixStitches(project);
+    expect(fixed.objects.find((o) => o.id === "d")?.paths.length).toBe(2);
   });
 });
