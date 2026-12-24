@@ -1127,6 +1127,13 @@ const CONSOLIDATE_MERGE_DIST2 = 150 * 150;
  *  away under the 150 radius. Input art is flat (never photos). */
 const CONSOLIDATE_FEATURE_MERGE_DIST2 = 60 * 60;
 const CONSOLIDATE_FLECK_MAX_PX = 64;
+/** …and only an island with BODY counts as drawn: mean thickness (2·area /
+ *  perimeter) at least this many pixels. JPEG compression blotches around
+ *  lettering are ragged ~1px ribbons (measured 1.0–1.3) even at 100+ px, and
+ *  under the strict radius they survived as two extra thread colours that
+ *  broke "EST 1998" apart; every drawn mark measured ≥2.3 (chevrons 6–7, a
+ *  1.4mm dot 4.7). */
+const CONSOLIDATE_FEATURE_MIN_THICK_PX = 2;
 
 /**
  * Merge small same-color islands into their surrounding color, in place. Labels
@@ -1156,8 +1163,10 @@ function consolidateRegions(labels: Int16Array, width: number, height: number, p
   for (const id of order) {
     const pixels = compPixels[id];
     if (pixels.length >= minArea) break; // all remaining are large enough to keep
-    // Tally the labels bordering this island (its current surrounding colors).
+    // Tally the labels bordering this island (its current surrounding colors),
+    // and its perimeter (4-neighbour edges leaving it) for the thickness test.
     count.clear();
+    let perim = 0;
     for (const k of pixels) {
       const kx = k % width;
       const ky = (k / width) | 0;
@@ -1168,8 +1177,12 @@ function consolidateRegions(labels: Int16Array, width: number, height: number, p
         ky < height - 1 ? k + width : -1,
       ];
       for (const ni of nb) {
-        if (ni < 0) continue;
+        if (ni < 0) {
+          perim++;
+          continue;
+        }
         const nl = labels[ni];
+        if (nl !== labels[k]) perim++;
         if (nl < 0 || nl === labels[k]) continue; // skip outside + same-island
         count.set(nl, (count.get(nl) ?? 0) + 1);
       }
@@ -1187,7 +1200,11 @@ function consolidateRegions(labels: Int16Array, width: number, height: number, p
     let bestN = -1;
     for (const [l, c] of count) {
       const d = dist2(palette[l], mine[0], mine[1], mine[2]);
-      const radius2 = pixels.length < CONSOLIDATE_FLECK_MAX_PX ? CONSOLIDATE_MERGE_DIST2 : CONSOLIDATE_FEATURE_MERGE_DIST2;
+      const drawn =
+        pixels.length >= CONSOLIDATE_FLECK_MAX_PX &&
+        perim > 0 &&
+        (2 * pixels.length) / perim >= CONSOLIDATE_FEATURE_MIN_THICK_PX;
+      const radius2 = drawn ? CONSOLIDATE_FEATURE_MERGE_DIST2 : CONSOLIDATE_MERGE_DIST2;
       if (d <= radius2 && c > bestN) { bestN = c; best = l; }
     }
     if (best < 0) continue; // no similar-enough surround → keep this feature

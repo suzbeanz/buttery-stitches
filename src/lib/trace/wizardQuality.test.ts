@@ -542,7 +542,7 @@ describe("a shape sitting inside another colour sews ON TOP of it", () => {
 });
 
 describe("small drawn details survive the trace and Clean up", () => {
-  it("consolidation keeps a drawn shade-mark (~300px) but still melts a 36px fleck", async () => {
+  it("consolidation keeps a drawn shade-mark (~300px) but melts a 36px fleck and a 1px JPEG ribbon", async () => {
     const { _consolidateRegions } = await import("./quantize");
     // Label map: a tan field (0) with an owl-chevron-sized island (1, 20×15px)
     // of a darker tan-brown — ~77 apart on the clustering metric, mostly
@@ -551,10 +551,20 @@ describe("small drawn details survive the trace and Clean up", () => {
     const labels = new Int16Array(W * H);
     for (let y = 60; y < 75; y++) for (let x = 60; x < 80; x++) labels[y * W + x] = 1;
     for (let y = 440; y < 446; y++) for (let x = 440; x < 446; x++) labels[y * W + x] = 2;
-    const palette: [number, number, number][] = [[232, 201, 154], [176, 122, 66], [150, 120, 90]];
+    // …and a JPEG compression blotch: same colour, MORE pixels (120), but a
+    // ragged 1px ribbon — no body. It must melt, or a q60 JPEG monogram gains
+    // two noise threads that break its "EST 1998" apart.
+    // (a 4-connected staircase: right 3, down 1, …)
+    for (let i = 0, x = 200, y = 300; i < 120; i++) {
+      labels[y * W + x] = 3;
+      if (i % 4 === 3) y++;
+      else x++;
+    }
+    const palette: [number, number, number][] = [[232, 201, 154], [176, 122, 66], [150, 120, 90], [176, 122, 66]];
     _consolidateRegions(labels, W, H, palette);
     expect(labels[67 * W + 70]).toBe(1); // the mark keeps its colour
     expect(labels[442 * W + 442]).toBe(0); // the fleck melts into the field
+    expect(labels[300 * W + 200]).toBe(0); // the ribbon melts too
   });
   it("a 1.4mm dot traced as a small square is not stripped as a sliver", () => {
     // Its mean width (2A/P) lands at ~0.5mm — the sliver cut — but it is a
