@@ -32,6 +32,27 @@ function word(x0: number, y: number, n: number, s: number, gap: number, colorId:
 }
 
 describe("detectTextClusters", () => {
+  it("does NOT offer a word's counters (the page colour inside O/D/A) as a word of their own", () => {
+    // Five 12mm squared O's in one black object, each with a 7mm counter; the
+    // page colour fills the counters as one white object. The counters march
+    // like a word too — they were read ("ADO" inside MEADOW) and sewn as white
+    // lettering over the real word.
+    const sq = (cx: number, cy: number, s: number, cw: boolean): Path => {
+      const h = s / 2;
+      const r = [{ x: cx - h, y: cy - h }, { x: cx + h, y: cy - h }, { x: cx + h, y: cy + h }, { x: cx - h, y: cy + h }];
+      return cw ? r : r.reverse();
+    };
+    const xs = [10, 23.5, 37, 50.5, 64];
+    const letters = makeObjectFromPaths("fill", xs.flatMap((x) => [sq(x, 30, 12, true), sq(x, 30, 7, false)]), "black");
+    const counters = makeObjectFromPaths("fill", xs.map((x) => sq(x, 30, 7, true)), "white");
+    const clusters = detectTextClusters([letters, counters]);
+    expect(clusters).toHaveLength(1);
+    expect(clusters[0].colorId).toBe("black");
+    // The counter fill itself is left alone: on a badge it is the badge's own
+    // colour, and removing it would leave fabric holes in the letters.
+    expect(clusters[0].removeIds).toEqual([letters.id]);
+  });
+
   it("does NOT offer two similar blobs (a cartoon's fists) as a text area", () => {
     // The exact false positive a user hit: two same-size compact blobs near
     // each other. Two members are never confidently a word (≥3 required).

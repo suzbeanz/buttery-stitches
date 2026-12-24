@@ -111,6 +111,8 @@ interface GlyphPiece {
    *  extent perpendicular to the run axis instead of an axis-aligned square (a
    *  square projected onto a 45° cross-axis inflates cap height by √2). */
   pts: Point[];
+  /** the region's outer outline (its largest ring), for the counter test. */
+  outer: Path;
 }
 
 /** A detected cluster of small glyph-like shapes: its member object ids, oriented
@@ -204,7 +206,8 @@ function glyphCandidates(objects: EmbObject[]): GlyphPiece[] {
       if (dim > GLYPH_MAX_DIM_MM || dim <= 0) continue;
       const area = region.reduce((s, r) => s + Math.abs(polygonArea(r)), 0);
       if (area < GLYPH_MIN_AREA_MM2) continue;
-      out.push({ objectId: o.id, colorId: o.colorId, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2, dim, area, pts: region.flat() });
+      const outer = region.reduce((m, r) => (Math.abs(polygonArea(r)) > Math.abs(polygonArea(m)) ? r : m), region[0]);
+      out.push({ objectId: o.id, colorId: o.colorId, cx: (b.minX + b.maxX) / 2, cy: (b.minY + b.maxY) / 2, dim, area, pts: region.flat(), outer });
     }
   }
   return out;
@@ -337,7 +340,22 @@ let clusterSeq = 0;
  *  so the dialog can highlight it and ask the user what it says. Deterministic
  *  order (top-to-bottom, left-to-right) so ids are stable across a redraw. */
 export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_MIN_HEIGHT_MM): DetectedTextCluster[] {
-  const cands = glyphCandidates(objects);
+  // COUNTERS are not letters. The page colour inside a D, O or A traces as a
+  // glyph-sized fill of its own, and a word's counters line up like a word —
+  // they were offered as a text area, read ("ADO" inside MEADOW) and sewn as
+  // white satin lettering over the real word. A shape whose centre lies inside
+  // a LARGER glyph's outer outline (of another object) is that glyph's counter.
+  const all = glyphCandidates(objects);
+  const isCounter = (c: GlyphPiece) =>
+    all.some(
+      (g) =>
+        g.objectId !== c.objectId &&
+        g.area > c.area &&
+        Math.abs(c.cx - g.cx) <= g.dim &&
+        Math.abs(c.cy - g.cy) <= g.dim &&
+        pointInRing({ x: c.cx, y: c.cy }, g.outer),
+    );
+  const cands = all.filter((c) => !isCounter(c));
   const groups = clusterGlyphs(cands);
   // A group is only a WORD when its members actually march like letters:
   // centres on a line (small cross-axis residual), the run wider than tall,
