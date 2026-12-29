@@ -26,7 +26,7 @@ const FONTS: Record<string, string> = {
   Poppins: "Poppins-SemiBold", Oswald: "Oswald-Medium", RobotoSlab: "RobotoSlab-Bold", PlayfairDisplay: "PlayfairDisplay-Bold",
   Bebas: "BebasNeue-Regular", Montserrat: "Montserrat-SemiBold", Pacifico: "Pacifico-Regular",
 };
-interface Line { text: string; x: number; y: number; w: number; h: number; len: number }
+interface Line { text: string; x: number; y: number; w: number; h: number; len: number; deg: number; arc: boolean }
 
 async function render(dir: string, designs: typeof DESIGNS) {
   const browser = await chromium.launch({ executablePath: process.env.CHROMIUM_PATH || undefined });
@@ -43,7 +43,8 @@ async function render(dir: string, designs: typeof DESIGNS) {
           `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}"><rect width="${size}" height="${size}" fill="${bg}"/>${body}</svg>`;
         return [...document.querySelectorAll("text")].map((el) => {
           const r = el.getBoundingClientRect();
-          return { text: el.textContent ?? "", x: r.x, y: r.y, w: r.width, h: r.height, len: el.getComputedTextLength() };
+          const m = (el as SVGTextElement).getCTM()!;
+          return { deg: (Math.atan2(m.b, m.a) * 180) / Math.PI, arc: !!el.querySelector("textPath"), text: el.textContent ?? "", x: r.x, y: r.y, w: r.width, h: r.height, len: el.getComputedTextLength() };
         });
       },
       { body: d.body, bg: d.bg ?? "#ffffff", size: SIZE },
@@ -85,7 +86,13 @@ function score(dir: string, name: string): string {
   for (const l of truth) {
     const hit = [...free].find((a) => {
       const x = (a.cx - OFFSET) / MM_PER_PX, y = (a.cy - OFFSET) / MM_PER_PX, len = a.lengthMm / MM_PER_PX;
-      return x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h && len > 0.75 * l.len && len < 1.25 * l.len;
+      // centred on the line (arcs: anywhere on it), as long as it, no false tilt
+      const cx = l.x + l.w / 2, cy = l.y + l.h / 2;
+      const off = l.arc ? 0 : Math.hypot(x - cx, 0.5 * (y - cy));
+      const tilt = l.arc ? 0 : Math.abs((((a.angleDeg - l.deg) % 180) + 270) % 180 - 90);
+      // (arc length depends on the radius it is measured at)
+      const slack = l.arc ? 0.25 : 0.12;
+      return x >= l.x && x <= l.x + l.w && y >= l.y && y <= l.y + l.h && off < 0.04 * l.len + 6 && tilt < 1.5 && len > (1 - slack) * l.len && len < (1 + slack) * l.len;
     });
     if (hit) free.delete(hit);
     else missed.push(l.text);

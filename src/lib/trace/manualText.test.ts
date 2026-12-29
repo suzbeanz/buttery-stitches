@@ -254,47 +254,113 @@ describe("arched (circle) lettering", () => {
   });
 });
 
-describe("smallTextLines — lettering that traced but won't read once stitched", () => {
-  const font = loadTtf("Oswald-Medium.ttf");
-  /** Glyph outlines whose CAPITALS stand `capMm` tall, centred at (50, y).
-   *  layoutText sizes a line by its full extent (tails included), so a leading
-   *  "H" is set with it, measured, and dropped. */
-  const line = (text: string, capMm: number, y: number, deg = 0): Path[] => {
-    const [h, ...rest] = layoutText({ text: `H${text}`, font, fontId: "oswald", heightMm: 10, colorId: "c", name: text }).object.paths;
-    const hb = pathsBounds([h])!, b = pathsBounds(rest)!;
-    const k = capMm / (hb.maxY - hb.minY), mx = (b.minX + b.maxX) / 2, my = (hb.minY + hb.maxY) / 2;
-    const a = (deg * Math.PI) / 180, c = Math.cos(a), n = Math.sin(a);
-    return rest.map((r) => r.map((p) => {
-      const u = (p.x - mx) * k, v = (p.y - my) * k;
-      return { x: 50 + u * c - v * n, y: y + u * n + v * c };
-    }));
-  };
-  const fill = (paths: Path[]) => makeObjectFromPaths("fill", paths, "c1");
+const setFont = loadTtf("Oswald-Medium.ttf");
+/** Glyph outlines whose CAPITALS stand `capMm` tall, centred at (50, y).
+ *  layoutText sizes a line by its full extent (tails included), so a leading
+ *  "H" is set with it, measured, and dropped. */
+const setLine = (text: string, capMm: number, y: number, deg = 0): Path[] => {
+  const [h, ...rest] = layoutText({ text: `H${text}`, font: setFont, fontId: "oswald", heightMm: 10, colorId: "c", name: text }).object.paths;
+  const hb = pathsBounds([h])!, b = pathsBounds(rest)!;
+  const k = capMm / (hb.maxY - hb.minY), mx = (b.minX + b.maxX) / 2, my = (hb.minY + hb.maxY) / 2;
+  const a = (deg * Math.PI) / 180, c = Math.cos(a), n = Math.sin(a);
+  return rest.map((r) => r.map((p) => {
+    const u = (p.x - mx) * k, v = (p.y - my) * k;
+    return { x: 50 + u * c - v * n, y: y + u * n + v * c };
+  }));
+};
+const asFill = (paths: Path[]) => makeObjectFromPaths("fill", paths, "c1");
 
+describe("smallTextLines — lettering that traced but won't read once stitched", () => {
   it("reports the letters' own size, not the line's extent with its descenders", () => {
     for (const mm of [3, 4]) {
       for (const text of ["SINCE 2019", "garden supply"]) {
-        const got = smallTextLines([fill(line(text, mm, 50))]);
+        const got = smallTextLines([asFill(setLine(text, mm, 50))]);
         expect(got, `${text} ${mm}mm`).toHaveLength(1);
         expect(Math.abs(got[0] - mm), `${text} ${mm}mm read as ${got[0]}`).toBeLessThan(0.45);
       }
     }
   });
   it("stays quiet for lettering at the recommended size", () => {
-    for (const text of ["SINCE 2019", "garden supply"]) expect(smallTextLines([fill(line(text, 5, 50))])).toHaveLength(0);
+    for (const text of ["SINCE 2019", "garden supply"]) expect(smallTextLines([asFill(setLine(text, 5, 50))])).toHaveLength(0);
   });
-  it("finds a caption even when stacked same-colour lines hide it from the text areas", () => {
-    const art = [fill([...line("LOOM MILLS", 6, 40), ...line("SINCE EIGHTY", 4, 48), ...line("FINE WOOL GOODS", 3.5, 55)])];
-    const areas = detectTextClusters(art, 0).filter((c) => (c.letterHeightMm ?? 99) < 4.5);
-    const lines = smallTextLines(art);
-    expect(lines).toHaveLength(2);
-    expect(areas.length).toBeLessThan(2); // why text areas alone can't drive the warning
+  it("finds both small captions stacked under a bigger line", () => {
+    const art = [asFill([...setLine("LOOM MILLS", 6, 40), ...setLine("SINCE EIGHTY", 4, 48), ...setLine("FINE WOOL GOODS", 3.5, 55)])];
+    expect(smallTextLines(art)).toHaveLength(2);
   });
   it("finds angled small text", () => {
-    expect(smallTextLines([fill(line("SINCE 2019", 3.5, 50, 40))])).toHaveLength(1);
+    expect(smallTextLines([asFill(setLine("SINCE 2019", 3.5, 50, 40))])).toHaveLength(1);
   });
   it("does not call a row of identical beads, or three feather marks, text", () => {
     expect(smallTextLines(word(10, 20, 10, 3, 1.5, "c1"))).toHaveLength(0);
     expect(smallTextLines([glyph(20, 20, 2, "c1"), glyph(26, 20, 3, "c1"), glyph(32, 20, 2.5, "c1")])).toHaveLength(0);
+  });
+});
+
+describe("detectTextClusters — stacked lines and exact frames", () => {
+  const box = (paths: Path[]) => pathsBounds(paths)!;
+  /** The area sits centred on the line, as long as it, and at its angle. */
+  const expectOn = (got: ReturnType<typeof detectTextClusters>, paths: Path[], label: string) => {
+    const b = box(paths), cx = (b.minX + b.maxX) / 2, cy = (b.minY + b.maxY) / 2;
+    const hit = got.find((c) => Math.hypot(c.cx - cx, c.cy - cy) < 0.5);
+    expect(hit, `${label}: ${got.map((c) => `${c.cx.toFixed(1)},${c.cy.toFixed(1)}`).join(" ")}`).toBeDefined();
+    return hit!;
+  };
+
+  it("offers every line of a one-colour stack, each on its own words", () => {
+    const lines = [setLine("LOOM MILLS", 8, 40), setLine("SINCE EIGHTY", 6, 50), setLine("FINE WOOL", 5, 58)];
+    const got = detectTextClusters([asFill(lines.flat())]);
+    expect(got).toHaveLength(3);
+    lines.forEach((l, i) => {
+      const c = expectOn(got, l, `line ${i}`);
+      expect(Math.abs(c.lengthMm - (box(l).maxX - box(l).minX))).toBeLessThan(0.1);
+    });
+  });
+  it("reads a stack set at an angle", () => {
+    // two lines, 9mm apart ACROSS the 25° slope
+    const a = setLine("SUNDAY", 6, 50, -25);
+    const b = setLine("RACERS", 6, 50, -25).map((r) => r.map((p) => ({ x: p.x + 9 * Math.sin((25 * Math.PI) / 180), y: p.y + 9 * Math.cos((25 * Math.PI) / 180) })));
+    const got = detectTextClusters([asFill([...a, ...b])]);
+    expect(got).toHaveLength(2);
+    for (const c of got) expect(Math.abs(c.angleDeg + 25)).toBeLessThan(2);
+  });
+  it("keeps side-by-side columns apart", () => {
+    const at = (t: string, x: number, y: number) => setLine(t, 6, y).map((r) => r.map((p) => ({ x: p.x + x, y: p.y })));
+    expect(detectTextClusters([asFill([...at("EAST", -22, 40), ...at("WEST", 22, 40), ...at("SALT", -22, 49), ...at("SAND", 22, 49)])])).toHaveLength(4);
+  });
+  it("a word with its tails on one side is level, and its box is centred on it", () => {
+    for (const w of ["happy", "Willing"]) {
+      const l = setLine(w, 8, 50);
+      const got = detectTextClusters([asFill(l)]);
+      expect(got, w).toHaveLength(1);
+      expect(Math.abs(got[0].angleDeg), w).toBeLessThan(0.01);
+      expectOn(got, l, w);
+    }
+  });
+  it("a line includes letters fused into one wide piece, and the letter cut off beside them", () => {
+    // "T" + a fused "HE" (17mm, too wide to be one letter) + "OLD"
+    const he: Path = [[21, 0], [23, 0], [23, 4], [28, 4], [28, 0], [38, 0], [38, 2], [30, 2], [30, 4], [36, 4], [36, 6], [30, 6], [30, 8], [38, 8], [38, 10], [28, 10], [28, 6], [23, 6], [23, 10], [21, 10]].map(([x, y]) => ({ x, y: y + 45 }));
+    const block = (x: number, w: number): Path => [{ x, y: 45 }, { x: x + w, y: 45 }, { x: x + w, y: 55 }, { x, y: 55 }];
+    const got = detectTextClusters([asFill([block(10, 9), he, block(44, 8), block(54, 6), block(62, 8)])]);
+    expect(got).toHaveLength(1);
+    expect(got[0].lengthMm).toBeCloseTo(60, 0);
+    expect(got[0].cx).toBeCloseTo(40, 0);
+  });
+  it("rows of bricks and a paw's toes are not text", () => {
+    const bricks = Array.from({ length: 24 }, (_, k): Path => {
+      const x = 10 + (k % 6) * 12 + (Math.floor(k / 6) % 2) * 5, y = 20 + Math.floor(k / 6) * 9;
+      return [{ x, y }, { x: x + 10, y }, { x: x + 10, y: y + 7 }, { x, y: y + 7 }];
+    });
+    expect(detectTextClusters([asFill(bricks)])).toHaveLength(0);
+    const oval = (cx: number, cy: number, r: number): Path => Array.from({ length: 24 }, (_, i) => ({ x: cx + r * Math.cos((i / 24) * 2 * Math.PI), y: cy + 1.3 * r * Math.sin((i / 24) * 2 * Math.PI) }));
+    expect(detectTextClusters([asFill([oval(42, 44, 2.5), oval(47, 39.5, 2.9), oval(53.5, 39.5, 2.9), oval(58.5, 44, 2.5)])])).toHaveLength(0);
+  });
+  it("re-typing one line leaves the next line's i-dots alone", () => {
+    const top = setLine("LOOM", 6, 40), under = setLine("mini fig", 6, 48.2);
+    const art = [asFill([...top, ...under])];
+    const got = detectTextClusters(art);
+    const c = expectOn(got, top, "top line");
+    const res = placeManualText({ assignments: { [c.id]: "LOOM" }, clusters: got, font: setFont, fontId: "oswald" } as Parameters<typeof placeManualText>[0]);
+    const kept = applyManualText(art, res).find((o) => o.id === art[0].id);
+    expect(kept?.paths.length).toBe(under.length);
   });
 });

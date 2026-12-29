@@ -43,6 +43,9 @@ export interface DetectedTextCluster {
   /** lettering size (mm, ≈ capital height), measured letter by letter across the
    *  baseline — unlike heightMm, not stretched by ascenders PLUS descenders. */
   letterHeightMm?: number;
+  /** how far outside the box a retype may still clear old outlines (mm). Set on
+   *  stacked lines, where the default margin would reach the next line's i-dots. */
+  clearMarginMm?: number;
   /** Set when the letters march along a CIRCLE (arched badge text): the
    *  circle's centre, the radius through the letters' middles, the reading
    *  direction's start angle and signed sweep (radians, y-down screen), and
@@ -148,10 +151,13 @@ const CLUSTER_SIZE_RATIO = 1.9;
  *  this isn't small stylized lettering needing a retype... */
 const WORD_MAX_HEIGHT_MM = 15;
 /** …a word is wider than tall… */
-const WORD_MIN_ELONGATION = 1.6;
+const WORD_MIN_ELONGATION = 1.5;
 /** …its letters' centres sit on a line (RMS cross-axis residual as a fraction
  *  of the mean glyph size)… */
 const WORD_MAX_CROSS_RESIDUAL = 0.35;
+/** (a run this short must line up better: a paw's four toes nearly pass) */
+const SHORT_WORD_GLYPHS = 4;
+const SHORT_WORD_CROSS_RESIDUAL = 0.25;
 /** …and at roughly even pitch (coefficient of variation of successive gaps). */
 const WORD_MAX_GAP_CV = 0.6;
 
@@ -165,6 +171,9 @@ const ARC_MAX_RADIUS_PER_LENGTH = 3;
  *  sizes), nor more than this much of a full turn. */
 const ARC_MIN_RADIUS_GLYPHS = 1.5;
 const ARC_MAX_SWEEP_RAD = (300 * Math.PI) / 180;
+/** Any three shapes sit on some circle, and a paw's four toes on a good one:
+ *  an arched word needs this many letters to be believed. */
+const ARC_MIN_GLYPHS = 5;
 /** Share of a traced arc's length (which includes half a glyph of margin at
  *  each end) that retyped lettering is spread to cover. */
 const ARC_FILL_SHARE = 0.92;
@@ -196,8 +205,9 @@ function fitCircle(pts: { x: number; y: number }[]): { cx: number; cy: number; r
 
 /** Glyph-scale candidate PIECES: each connected region of a fill object judged
  *  on its own (a word's letters are separate rings inside one traced object, so
- *  the whole-object bbox spans the word — we must split into regions first). */
-function glyphCandidates(objects: EmbObject[]): GlyphPiece[] {
+ *  the whole-object bbox spans the word — we must split into regions first).
+ *  `wide` returns the pieces too big to be ONE letter instead (see joinTouching). */
+function glyphCandidates(objects: EmbObject[], wide = false): GlyphPiece[] {
   const out: GlyphPiece[] = [];
   for (const o of objects) {
     if (o.type !== "fill") continue;
@@ -207,7 +217,7 @@ function glyphCandidates(objects: EmbObject[]): GlyphPiece[] {
       const w = b.maxX - b.minX;
       const h = b.maxY - b.minY;
       const dim = Math.max(w, h);
-      if (dim > GLYPH_MAX_DIM_MM || dim <= 0) continue;
+      if (dim > GLYPH_MAX_DIM_MM !== wide || dim <= 0) continue;
       const area = region.reduce((s, r) => s + Math.abs(polygonArea(r)), 0);
       if (area < GLYPH_MIN_AREA_MM2) continue;
       const outer = region.reduce((m, r) => (Math.abs(polygonArea(r)) > Math.abs(polygonArea(m)) ? r : m), region[0]);
@@ -292,27 +302,20 @@ function letterSize(glyphs: GlyphPiece[], across: (p: Point) => number): number 
 const SMALL_LINE_MIN_GLYPHS = 5;
 /** …spanning this many letter-heights… */
 const SMALL_LINE_MIN_ASPECT = 3;
-/** …with no gap wider than this many letter-heights… */
+/** …with no gap wider than this many letter-heights. */
 const SMALL_LINE_MAX_GAP = 3;
-/** …of shapes that DIFFER: a row of beads or dashes is one shape
- *  repeated, letters vary (coefficient of variation of the areas). */
-const SMALL_LINE_MIN_AREA_CV = 0.12;
 /** A small line's tallest glyph (a "j" or "Q") over its lettering size. */
 const SMALL_LINE_TALL_RATIO = 1.6;
 
 /**
  * Lines of lettering that DID trace but are too small to read once stitched:
  * the lettering size (mm) of each, smallest first. Level lines are found
- * row by row rather than from the text areas, because stacked lines of one
- * colour link into a single group that fails the word test — the caption under
- * a logo then had no text area and no warning. Angled and arched lines come
- * from the text areas, which measure along their own baseline.
+ * row by row rather than from the text areas, so a line too broken up to be
+ * offered for re-typing — the smallest ones — still gets its warning. Angled
+ * and arched lines come from the text areas, which measure along their own
+ * baseline.
  */
 export function smallTextLines(objects: EmbObject[]): number[] {
-  const varied = (g: GlyphPiece[]) => {
-    const mean = g.reduce((s, c) => s + c.area, 0) / g.length;
-    return Math.sqrt(g.reduce((s, c) => s + (c.area - mean) ** 2, 0) / g.length) >= SMALL_LINE_MIN_AREA_CV * mean;
-  };
   const out: number[] = [];
   const byColor = new Map<string, { g: GlyphPiece; y0: number; y1: number; x0: number; x1: number }[]>();
   for (const g of letterCandidates(objects)) {
@@ -400,8 +403,106 @@ function clusterGlyphs(cands: ReturnType<typeof glyphCandidates>): number[][] {
   return [...groups.values()].filter((g) => g.length >= 3);
 }
 
+/** Words further apart than this many letter-heights on one level are separate
+ *  text areas (two columns), not one line with a space in it. */
+const LINE_MAX_GAP = 1.5;
+/** A split only stands when its lines account for this share of the group: a
+ *  block of text is ALL lines, a cartoon's blobs leave most of themselves out. */
+const SPLIT_MIN_SHARE = 0.8;
+/** Lines sloping less than ~12° are checked for a level baseline… */
+const LEVEL_MAX_SIN = 0.2;
+/** …feet, or tops, within this share of a letter-height count as aligned… */
+const LEVEL_FEET_TOL = 0.06;
+/** …and this share of the letters must be. */
+const LEVEL_MIN_SHARE = 0.5;
+/** A piece of several touching letters stands as tall as its line, within this
+ *  share of the line's height… */
+const WIDE_HEIGHT_TOL = 0.15;
+/** …and leaves at least a quarter of its box empty. */
+const WIDE_MAX_FILL = 0.75;
+/** A line's own slope may differ from the block's by about 10°. */
+const LINE_MAX_SKEW_SIN = 0.17;
+/** Letters vary in area; bricks, scales and beads repeat one shape (coefficient
+ *  of variation). A row of repeats is a pattern, not a line of text. */
+const LETTER_AREA_MIN_CV = 0.12;
+
+const varied = (g: GlyphPiece[]): boolean => {
+  const mean = g.reduce((s, c) => s + c.area, 0) / g.length;
+  return Math.sqrt(g.reduce((s, c) => s + (c.area - mean) ** 2, 0) / g.length) >= LETTER_AREA_MIN_CV * mean;
+};
+
+/** Extent of a glyph along the direction (dx, dy). */
+function extent(g: GlyphPiece, dx: number, dy: number): [number, number] {
+  let lo = Infinity, hi = -Infinity;
+  for (const p of g.pts) {
+    const v = p.x * dx + p.y * dy;
+    lo = Math.min(lo, v);
+    hi = Math.max(hi, v);
+  }
+  return [lo, hi];
+}
+
+/** Split a glyph group into the parallel lines it holds, reading at `angle`,
+ *  each with its extent across the lines. */
+function splitLines(members: number[], cands: GlyphPiece[], angle: number): { members: number[]; lo: number; hi: number }[] {
+  const ux = Math.cos(angle), uy = Math.sin(angle);
+  const g = members
+    .map((i) => {
+      const [lo, hi] = extent(cands[i], -uy, ux);
+      const [a0, a1] = extent(cands[i], ux, uy);
+      return { i, lo, hi, mid: (lo + hi) / 2, a0, a1 };
+    })
+    .sort((a, b) => a.mid - b.mid);
+  // A glyph joins the line whose band holds its middle.
+  const rows: { lo: number; hi: number; m: typeof g }[] = [];
+  for (const q of g) {
+    const row = rows.find((r) => q.mid >= r.lo && q.mid <= r.hi);
+    if (row) {
+      row.m.push(q);
+      row.lo = Math.min(row.lo, q.lo);
+      row.hi = Math.max(row.hi, q.hi);
+    } else rows.push({ lo: q.lo, hi: q.hi, m: [q] });
+  }
+  const out: { members: number[]; lo: number; hi: number }[] = [];
+  for (const r of rows) {
+    const h = letterSize(r.m.map((q) => cands[q.i]), (p) => p.y * ux - p.x * uy);
+    let run: number[] = [];
+    let reach = -Infinity;
+    for (const q of [...r.m].sort((a, b) => a.a0 - b.a0)) {
+      if (run.length > 0 && q.a0 - reach > LINE_MAX_GAP * h) {
+        out.push({ members: run, lo: r.lo, hi: r.hi });
+        run = [];
+      }
+      run.push(q.i);
+      reach = Math.max(reach, q.a1);
+    }
+    out.push({ members: run, lo: r.lo, hi: r.hi });
+  }
+  return out;
+}
+
+/** The direction lettering marches in a block of lines: letters sit closer to
+ *  their neighbours in the word than to the next line, so average the
+ *  directions (undirected, hence doubled angles) to each nearest neighbour. */
+function marchAngle(members: number[], cands: GlyphPiece[]): number {
+  let c = 0, s = 0;
+  for (const i of members) {
+    let best = Infinity, dx = 0, dy = 0;
+    for (const j of members) {
+      if (j === i) continue;
+      const x = cands[j].cx - cands[i].cx, y = cands[j].cy - cands[i].cy;
+      const d = x * x + y * y;
+      if (d < best) [best, dx, dy] = [d, x, y];
+    }
+    const a = 2 * Math.atan2(dy, dx);
+    c += Math.cos(a);
+    s += Math.sin(a);
+  }
+  return Math.atan2(s, c) / 2;
+}
+
 /** Oriented frame of a glyph group via PCA on the member centres. */
-function frameOf(members: number[], cands: ReturnType<typeof glyphCandidates>): Cluster {
+function frameOf(members: number[], cands: ReturnType<typeof glyphCandidates>, angle?: number): Cluster {
   let cx = 0, cy = 0;
   for (const i of members) {
     cx += cands[i].cx;
@@ -418,7 +519,7 @@ function frameOf(members: number[], cands: ReturnType<typeof glyphCandidates>): 
     sxy += dx * dy;
   }
   // Principal axis = the direction the letters march along.
-  let angleRad = 0.5 * Math.atan2(2 * sxy, sxx - syy);
+  let angleRad = angle ?? 0.5 * Math.atan2(2 * sxy, sxx - syy);
   // A single-glyph-wide column (all centres nearly coincident) has no reliable
   // axis — fall back to the members' own tallest extent orientation.
   if (Math.abs(sxx - syy) < 1e-6 && Math.abs(sxy) < 1e-6) angleRad = 0;
@@ -472,7 +573,9 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
   // cap height in lettering range, and roughly even spacing. A cartoon's
   // fists/feet/eyes pass the loose proximity link but fail these.
   const wordLike = (members: number[], c: Cluster): boolean => {
-    if (c.heightMm > WORD_MAX_HEIGHT_MM) return false;
+    // the LETTERS' size: with its tails, a 12mm "happy" stands 16mm
+    const sin = Math.sin(c.angleRad), cos = Math.cos(c.angleRad);
+    if (letterSize(members.map((i) => cands[i]), (q) => q.y * cos - q.x * sin) > WORD_MAX_HEIGHT_MM) return false;
     if (c.lengthMm / Math.max(1e-6, c.heightMm) < WORD_MIN_ELONGATION) return false;
     const ux = Math.cos(c.angleRad), uy = Math.sin(c.angleRad);
     const along: number[] = [];
@@ -488,7 +591,7 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
     }
     meanDim /= members.length;
     const rms = Math.sqrt(residual2 / members.length);
-    if (rms > meanDim * WORD_MAX_CROSS_RESIDUAL) return false;
+    if (rms > meanDim * (members.length <= SHORT_WORD_GLYPHS ? SHORT_WORD_CROSS_RESIDUAL : WORD_MAX_CROSS_RESIDUAL)) return false;
     // Spacing regularity: letters sit at roughly even pitch along the run.
     along.sort((a, b) => a - b);
     const gaps: number[] = [];
@@ -574,23 +677,123 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
     }
     return Math.sqrt(r2 / members.length);
   };
+  // TOUCHING LETTERS (tight slab serifs, blurred JPEG edges) trace as one piece
+  // too wide to be a letter: "THE OLD" offered only "OLD", and retyping it left
+  // the traced "THE" beside new lettering. Extend a line over same-colour
+  // neighbours that stand exactly as tall as it does.
+  // …and over a lone letter such a piece cuts off from the rest of its word.
+  const pieces = [...glyphCandidates(objects, true), ...cands];
+  const joinTouching = <T extends Cluster>(line: T): T => {
+    const ux = Math.cos(line.angleRad), uy = Math.sin(line.angleRad);
+    const at = line.cx * ux + line.cy * uy, across = line.cy * ux - line.cx * uy;
+    let lo = at - line.lengthMm / 2, hi = at + line.lengthMm / 2;
+    const ids = new Set(line.ids);
+    const rest = pieces.filter((w) => {
+      if (w.colorId !== line.colorId) return false;
+      const [c0, c1] = extent(w, -uy, ux);
+      const [a0, a1] = extent(w, ux, uy);
+      const tol = WIDE_HEIGHT_TOL * line.heightMm;
+      return (
+        Math.abs(c0 - (across - line.heightMm / 2)) <= tol &&
+        Math.abs(c1 - (across + line.heightMm / 2)) <= tol &&
+        // Fused letters leave gaps in their box; a bar or a panel fills it.
+        // (area counts holes as ink, so take them back off the outline)
+        (w.dim <= GLYPH_MAX_DIM_MM ||
+          2 * Math.abs(polygonArea(w.outer)) - w.area < WIDE_MAX_FILL * (a1 - a0) * (c1 - c0))
+      );
+    });
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const w of rest) {
+        const [a0, a1] = extent(w, ux, uy);
+        if (a0 > hi + LINE_MAX_GAP * line.heightMm || a1 < lo - LINE_MAX_GAP * line.heightMm) continue;
+        if (a0 >= lo - 1e-6 && a1 <= hi + 1e-6 && ids.has(w.objectId)) continue;
+        lo = Math.min(lo, a0);
+        hi = Math.max(hi, a1);
+        ids.add(w.objectId);
+        grew = true;
+      }
+    }
+    const mid = (lo + hi) / 2 - at;
+    return { ...line, cx: line.cx + mid * ux, cy: line.cy + mid * uy, lengthMm: hi - lo, ids: [...ids] };
+  };
+  /** The line's frame. Lettering in artwork is level far more often than not,
+   *  and the letters' centres are a poor judge of slope: the tails on one side
+   *  of "happy" tilt it 5°, and it was re-typed crooked. When most letters
+   *  stand on (or reach up to) one level, the line IS level. */
+  const lineFrame = (g: number[]): Cluster & { level: boolean } => {
+    const frame = frameOf(g, cands);
+    if (Math.abs(Math.sin(frame.angleRad)) > LEVEL_MAX_SIN) return { ...frame, level: false };
+    const tol = LEVEL_FEET_TOL * letterSize(g.map((i) => cands[i]), (q) => q.y);
+    const most = (v: number[]) => Math.max(...v.map((f) => v.filter((o) => Math.abs(o - f) <= tol).length));
+    const ends = g.map((i) => extent(cands[i], 0, 1));
+    // feet on the baseline, or tops at the x-height ("happy" is mostly tails)
+    const aligned = Math.max(most(ends.map((x) => x[1])), most(ends.map((x) => x[0])));
+    return aligned >= LEVEL_MIN_SHARE * g.length ? { ...frameOf(g, cands, 0), level: true } : { ...frame, level: false };
+  };
+  /** The same frame centred on the MIDDLE of the lettering. Its centre is the
+   *  mean of the letters' centres (what the word test needs), which sits off
+   *  the middle whenever wide and narrow letters are unevenly spread — so the
+   *  box cut into the first letter and overshot the last. */
+  const centred = (g: number[], f: Cluster): Cluster => {
+    const ux = Math.cos(f.angleRad), uy = Math.sin(f.angleRad);
+    let a0 = Infinity, a1 = -Infinity, c0 = Infinity, c1 = -Infinity;
+    for (const i of g) {
+      const [l, h] = extent(cands[i], ux, uy), [m, n] = extent(cands[i], -uy, ux);
+      a0 = Math.min(a0, l); a1 = Math.max(a1, h); c0 = Math.min(c0, m); c1 = Math.max(c1, n);
+    }
+    const a = (a0 + a1) / 2, c = (c0 + c1) / 2;
+    return { ...f, cx: a * ux - c * uy, cy: a * uy + c * ux };
+  };
+  const areaOf = (g: number[], arched = true) => {
+    const frame = lineFrame(g);
+    // An arc wins when the circle fits the letters clearly better than a line
+    // (a strong arch can still squeak through the line test's tolerance).
+    // Letters lined up level are no arch, though "happy" (one tall letter, then
+    // tails) fits a circle nicely.
+    const af = arched && !frame.level && g.length >= ARC_MIN_GLYPHS ? arcFrame(g) : null;
+    if (af && af.heightMm >= minHeightMm && af.arcRms < 0.5 * lineRms(g, frame)) {
+      const { cx, cy } = af.arc;
+      return { ...af, glyphCount: g.length, letterHeightMm: letterSize(g.map((i) => cands[i]), (q) => Math.hypot(q.x - cx, q.y - cy)), clearMarginMm: undefined as number | undefined };
+    }
+    if (frame.heightMm >= minHeightMm && wordLike(g, frame)) {
+      const ux = Math.cos(frame.angleRad), uy = Math.sin(frame.angleRad);
+      return { ...joinTouching(centred(g, frame)), glyphCount: g.length, letterHeightMm: letterSize(g.map((i) => cands[i]), (q) => q.y * ux - q.x * uy), arc: undefined as TextArc | undefined, clearMarginMm: undefined as number | undefined };
+    }
+    return null;
+  };
+  type Area = NonNullable<ReturnType<typeof areaOf>>;
+  // STACKED LINES of one colour sit as close as letters do, so they link into a
+  // single group that is no word at all, and a two-line logo was offered no
+  // text area. Read such a group as parallel lines, each judged on its own.
+  const stackedLines = (g: number[]): Area[] => {
+    let best: Area[] = [];
+    let bestCount = SPLIT_MIN_SHARE * g.length;
+    for (const angle of [0, marchAngle(g, cands)]) {
+      const lines = splitLines(g, cands, angle);
+      const found: Area[] = [];
+      let count = 0;
+      for (const l of lines) {
+        if (l.members.length < 3 || !varied(l.members.map((i) => cands[i]))) continue;
+        const area = areaOf(l.members, false);
+        if (!area || Math.abs(Math.sin(area.angleRad - angle)) > LINE_MAX_SKEW_SIN) continue;
+        const gap = Math.min(Infinity, ...lines.filter((o) => o.lo !== l.lo).map((o) => Math.max(o.lo - l.hi, l.lo - o.hi)));
+        area.clearMarginMm = Math.min(REPLACE_MARGIN * area.heightMm, Math.max(0, gap / 2));
+        found.push(area);
+        count += l.members.length;
+      }
+      if (found.length > 1 && count >= bestCount) {
+        best = found;
+        bestCount = count + 1e-6;
+      }
+    }
+    return best;
+  };
   const raw = groups
-    .map((g) => {
-      const frame = frameOf(g, cands);
-      // An arc wins when the circle fits the letters clearly better than a line
-      // (a strong arch can still squeak through the line test's tolerance).
-      const af = arcFrame(g);
-      if (af && af.heightMm >= minHeightMm && af.arcRms < 0.5 * lineRms(g, frame)) {
-        const { cx, cy } = af.arc;
-        return { ...af, glyphCount: g.length, letterHeightMm: letterSize(g.map((i) => cands[i]), (q) => Math.hypot(q.x - cx, q.y - cy)) };
-      }
-      if (frame.heightMm >= minHeightMm && wordLike(g, frame)) {
-        const ux = Math.cos(frame.angleRad), uy = Math.sin(frame.angleRad);
-        return { ...frame, glyphCount: g.length, letterHeightMm: letterSize(g.map((i) => cands[i]), (q) => q.y * ux - q.x * uy), arc: undefined as TextArc | undefined };
-      }
-      return null;
+    .flatMap((g) => {
+      const whole = areaOf(g);
+      return whole ? [whole] : stackedLines(g);
     })
-    .filter((c): c is NonNullable<typeof c> => c !== null)
     .sort((a, b) => a.cy - b.cy || a.cx - b.cx);
   return raw.map((c, i) => {
     if (c.arc) {
@@ -613,6 +816,7 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
         removeIds: c.ids,
         glyphCount: c.glyphCount,
       letterHeightMm: c.letterHeightMm,
+      clearMarginMm: c.clearMarginMm,
         arc: c.arc,
       };
     }
@@ -634,6 +838,7 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
       removeIds: c.ids,
       glyphCount: c.glyphCount,
       letterHeightMm: c.letterHeightMm,
+      clearMarginMm: c.clearMarginMm,
     };
   });
 }
@@ -753,7 +958,7 @@ function ringInCluster(ring: Path, cl: DetectedTextCluster): boolean {
   const ux = Math.cos(rad), uy = Math.sin(rad);
   const m = REPLACE_MARGIN * cl.heightMm;
   const hl = cl.lengthMm / 2 + m;
-  const hc = cl.heightMm / 2 + m;
+  const hc = cl.heightMm / 2 + (cl.clearMarginMm ?? m);
   return ring.every((p) => {
     const dx = p.x - cl.cx, dy = p.y - cl.cy;
     return Math.abs(dx * ux + dy * uy) <= hl && Math.abs(-dx * uy + dy * ux) <= hc;
