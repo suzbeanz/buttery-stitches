@@ -339,6 +339,27 @@ describe("AutoDigitizeDialog (wizard)", () => {
     expect(screen.getByText(/A line of small text \(about 1.4 mm tall\)/)).toBeTruthy();
   });
 
+  it("warns when small lettering DID trace but won't read once stitched", async () => {
+    // Eight letter-like blocks of varying width, 3mm tall: kept by the tracer,
+    // so the left-out warning above never covered them.
+    const widths = [1.2, 2, 0.8, 1.8, 2.2, 1, 1.6, 2];
+    let x = 20;
+    const paths = widths.map((w) => {
+      const r = [{ x, y: 70 }, { x: x + w, y: 70 }, { x: x + w, y: 73 }, { x, y: 73 }];
+      x += w + 0.7;
+      return r;
+    });
+    vi.mocked(imageDataToObjects).mockReturnValue({
+      colors: COLORS,
+      objects: [...OBJECTS.slice(1), { id: "cap", name: "cap", type: "fill", colorId: "c1", paths, params: {}, visible: true }],
+      tooSmall: [],
+    });
+    renderDialog();
+    await waitForTrace();
+    expect(screen.getByText(/A line of small text \(letters about 3\.0 mm tall\) will be hard to read/)).toBeTruthy();
+    expect(screen.queryByText(/was left out/)).toBeNull();
+  });
+
   it("re-traces when the detail level changes", async () => {
     renderDialog();
     await waitForTrace();

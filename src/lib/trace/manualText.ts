@@ -17,6 +17,7 @@ import type { EmbObject, Path, Point } from "../../types/project";
 import { layoutText } from "../text/layout";
 import { applyMatrix, pathsBounds, pointInRing } from "../geometry";
 import { polygonArea } from "./classify";
+import { SMALL_TEXT_WARN_MM } from "./smallDetail";
 import { splitFillRegions } from "../engine/fill";
 import { guidedLetterObjects, type GuidedLetter } from "./guidedText";
 import { makeObjectFromPaths } from "../objects";
@@ -39,6 +40,9 @@ export interface DetectedTextCluster {
   /** how many glyph-sized shapes the cluster grouped (≈ letters). Optional so
    *  hand-built clusters (tests, callers) stay valid. */
   glyphCount?: number;
+  /** lettering size (mm, ≈ capital height), measured letter by letter across the
+   *  baseline — unlike heightMm, not stretched by ascenders PLUS descenders. */
+  letterHeightMm?: number;
   /** Set when the letters march along a CIRCLE (arched badge text): the
    *  circle's centre, the radius through the letters' middles, the reading
    *  direction's start angle and signed sweep (radians, y-down screen), and
@@ -240,6 +244,127 @@ function separateGlyphs(region: Path[]): Path[][] {
   return glyphs;
 }
 
+/** Glyph candidates that can be LETTERS, i.e. without the letters' counters.
+ *
+ *  The page colour inside a D, O or A traces as a glyph-sized fill of its own,
+ *  and a word's counters line up like a word — they were offered as a text
+ *  area, read ("ADO" inside MEADOW) and sewn as white satin lettering over the
+ *  real word. A shape whose centre lies inside a LARGER glyph's outer outline
+ *  (of another object) is that glyph's counter. */
+function letterCandidates(objects: EmbObject[]): GlyphPiece[] {
+  const all = glyphCandidates(objects);
+  return all.filter(
+    (c) =>
+      !all.some(
+        (g) =>
+          g.objectId !== c.objectId &&
+          g.area > c.area &&
+          Math.abs(c.cx - g.cx) <= g.dim &&
+          Math.abs(c.cy - g.cy) <= g.dim &&
+          pointInRing({ x: c.cx, y: c.cy }, g.outer),
+      ),
+  );
+}
+
+/** Lettering size (mm) as a person would call it — roughly the CAPITAL height —
+ *  from the glyphs' own extents under `across` (a point's position
+ *  perpendicular to the baseline). Upper quartile: in capitals every letter is
+ *  that tall, in lowercase the "d", "l" and "p" are, while a median would
+ *  report the x-height. The whole line's extent is no measure either:
+ *  ascenders PLUS descenders stretch a 3.5mm tagline to 4.8mm. */
+function letterSize(glyphs: GlyphPiece[], across: (p: Point) => number): number {
+  const heights = glyphs
+    .map((g) => {
+      let lo = Infinity, hi = -Infinity;
+      for (const p of g.pts) {
+        const v = across(p);
+        lo = Math.min(lo, v);
+        hi = Math.max(hi, v);
+      }
+      return hi - lo;
+    })
+    .sort((a, b) => a - b);
+  return heights[Math.floor((heights.length - 1) * 0.75)];
+}
+
+/** A small line needs this many letters (a run of 3–4 marks is as likely a paw
+ *  or a feather row as a word)… */
+const SMALL_LINE_MIN_GLYPHS = 5;
+/** …spanning this many letter-heights… */
+const SMALL_LINE_MIN_ASPECT = 3;
+/** …with no gap wider than this many letter-heights… */
+const SMALL_LINE_MAX_GAP = 3;
+/** …of shapes that DIFFER: a row of beads or dashes is one shape
+ *  repeated, letters vary (coefficient of variation of the areas). */
+const SMALL_LINE_MIN_AREA_CV = 0.12;
+/** A small line's tallest glyph (a "j" or "Q") over its lettering size. */
+const SMALL_LINE_TALL_RATIO = 1.6;
+
+/**
+ * Lines of lettering that DID trace but are too small to read once stitched:
+ * the lettering size (mm) of each, smallest first. Level lines are found
+ * row by row rather than from the text areas, because stacked lines of one
+ * colour link into a single group that fails the word test — the caption under
+ * a logo then had no text area and no warning. Angled and arched lines come
+ * from the text areas, which measure along their own baseline.
+ */
+export function smallTextLines(objects: EmbObject[]): number[] {
+  const varied = (g: GlyphPiece[]) => {
+    const mean = g.reduce((s, c) => s + c.area, 0) / g.length;
+    return Math.sqrt(g.reduce((s, c) => s + (c.area - mean) ** 2, 0) / g.length) >= SMALL_LINE_MIN_AREA_CV * mean;
+  };
+  const out: number[] = [];
+  const byColor = new Map<string, { g: GlyphPiece; y0: number; y1: number; x0: number; x1: number }[]>();
+  for (const g of letterCandidates(objects)) {
+    const b = pathsBounds([g.outer]);
+    if (!b || b.maxY - b.minY > SMALL_TEXT_WARN_MM * SMALL_LINE_TALL_RATIO) continue;
+    const list = byColor.get(g.colorId) ?? [];
+    list.push({ g, y0: b.minY, y1: b.maxY, x0: b.minX, x1: b.maxX });
+    byColor.set(g.colorId, list);
+  }
+  for (const pieces of byColor.values()) {
+    const rows: { y0: number; y1: number; m: typeof pieces }[] = [];
+    for (const p of [...pieces].sort((a, b) => a.g.cy - b.g.cy)) {
+      const row = rows.find((r) => p.g.cy >= r.y0 && p.g.cy <= r.y1);
+      if (row) {
+        row.m.push(p);
+        row.y0 = Math.min(row.y0, p.y0);
+        row.y1 = Math.max(row.y1, p.y1);
+      } else rows.push({ y0: p.y0, y1: p.y1, m: [p] });
+    }
+    for (const r of rows) {
+      const h = letterSize(r.m.map((p) => p.g), (q) => q.y);
+      const byX = [...r.m].sort((a, b) => a.x0 - b.x0);
+      let run: typeof pieces = [];
+      let reach = -Infinity;
+      const flush = () => {
+        const glyphs = run.map((p) => p.g);
+        if (glyphs.length >= SMALL_LINE_MIN_GLYPHS && varied(glyphs)) {
+          const lh = letterSize(glyphs, (q) => q.y);
+          if (lh < SMALL_TEXT_WARN_MM && reach - run[0].x0 >= SMALL_LINE_MIN_ASPECT * lh) out.push(lh);
+        }
+        run = [];
+        reach = -Infinity;
+      };
+      for (const p of byX) {
+        if (run.length > 0 && p.x0 - reach > SMALL_LINE_MAX_GAP * h) flush();
+        run.push(p);
+        reach = Math.max(reach, p.x1);
+      }
+      flush();
+    }
+  }
+  for (const c of detectTextClusters(objects, 0)) {
+    // level lines were measured above
+    const tilted = c.arc !== undefined || Math.abs(Math.sin((c.angleDeg * Math.PI) / 180)) > SMALL_LINE_LEVEL_SIN;
+    if (!tilted || (c.glyphCount ?? 0) < SMALL_LINE_MIN_GLYPHS || c.letterHeightMm === undefined) continue;
+    if (c.letterHeightMm < SMALL_TEXT_WARN_MM) out.push(c.letterHeightMm);
+  }
+  return out.sort((a, b) => a - b);
+}
+/** Lines within ~10° of level count as level. */
+const SMALL_LINE_LEVEL_SIN = 0.17;
+
 /** Group glyph candidates into runs by spatial proximity (single-link). */
 function clusterGlyphs(cands: ReturnType<typeof glyphCandidates>): number[][] {
   const n = cands.length;
@@ -340,22 +465,7 @@ let clusterSeq = 0;
  *  so the dialog can highlight it and ask the user what it says. Deterministic
  *  order (top-to-bottom, left-to-right) so ids are stable across a redraw. */
 export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_MIN_HEIGHT_MM): DetectedTextCluster[] {
-  // COUNTERS are not letters. The page colour inside a D, O or A traces as a
-  // glyph-sized fill of its own, and a word's counters line up like a word —
-  // they were offered as a text area, read ("ADO" inside MEADOW) and sewn as
-  // white satin lettering over the real word. A shape whose centre lies inside
-  // a LARGER glyph's outer outline (of another object) is that glyph's counter.
-  const all = glyphCandidates(objects);
-  const isCounter = (c: GlyphPiece) =>
-    all.some(
-      (g) =>
-        g.objectId !== c.objectId &&
-        g.area > c.area &&
-        Math.abs(c.cx - g.cx) <= g.dim &&
-        Math.abs(c.cy - g.cy) <= g.dim &&
-        pointInRing({ x: c.cx, y: c.cy }, g.outer),
-    );
-  const cands = all.filter((c) => !isCounter(c));
+  const cands = letterCandidates(objects);
   const groups = clusterGlyphs(cands);
   // A group is only a WORD when its members actually march like letters:
   // centres on a line (small cross-axis residual), the run wider than tall,
@@ -470,8 +580,14 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
       // An arc wins when the circle fits the letters clearly better than a line
       // (a strong arch can still squeak through the line test's tolerance).
       const af = arcFrame(g);
-      if (af && af.heightMm >= minHeightMm && af.arcRms < 0.5 * lineRms(g, frame)) return { ...af, glyphCount: g.length };
-      if (frame.heightMm >= minHeightMm && wordLike(g, frame)) return { ...frame, glyphCount: g.length, arc: undefined as TextArc | undefined };
+      if (af && af.heightMm >= minHeightMm && af.arcRms < 0.5 * lineRms(g, frame)) {
+        const { cx, cy } = af.arc;
+        return { ...af, glyphCount: g.length, letterHeightMm: letterSize(g.map((i) => cands[i]), (q) => Math.hypot(q.x - cx, q.y - cy)) };
+      }
+      if (frame.heightMm >= minHeightMm && wordLike(g, frame)) {
+        const ux = Math.cos(frame.angleRad), uy = Math.sin(frame.angleRad);
+        return { ...frame, glyphCount: g.length, letterHeightMm: letterSize(g.map((i) => cands[i]), (q) => q.y * ux - q.x * uy), arc: undefined as TextArc | undefined };
+      }
       return null;
     })
     .filter((c): c is NonNullable<typeof c> => c !== null)
@@ -496,6 +612,7 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
         quad: [{ x: x0, y: y0 }, { x: x1, y: y0 }, { x: x1, y: y1 }, { x: x0, y: y1 }],
         removeIds: c.ids,
         glyphCount: c.glyphCount,
+      letterHeightMm: c.letterHeightMm,
         arc: c.arc,
       };
     }
@@ -516,6 +633,7 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
       quad,
       removeIds: c.ids,
       glyphCount: c.glyphCount,
+      letterHeightMm: c.letterHeightMm,
     };
   });
 }

@@ -1,5 +1,14 @@
 import type { Bounds } from "../geometry";
 
+/** The lettering size to recommend. Measured by sewing out 3–6mm words: at 4mm
+ *  capitals crowd and lowercase is unreadable, traced or re-typed; by 5mm
+ *  capitals are clean. */
+export const TEXT_READS_BEST_MM = 5;
+/** Lines whose lettering is smaller than this get the warning. Below the
+ *  recommendation, so the message can never call "5 mm" too small and ask for
+ *  5 mm. */
+export const SMALL_TEXT_WARN_MM = 4.5;
+
 /** A row needs at least this many dropped pieces to read as lettering… */
 const ROW_MIN_PIECES = 6;
 /** …spanning at least this many times its own height (a word, not a speck
@@ -47,7 +56,10 @@ export function tooSmallTextRows(pieces: Bounds[]): Bounds[] {
           maxX: Math.max(...run.map((q) => q.maxX)),
           maxY: Math.max(...run.map((q) => q.maxY)),
         };
-        if (b.maxX - b.minX >= ROW_MIN_ASPECT * (b.maxY - b.minY)) out.push(b);
+        // A band taller than readable lettering isn't small text (it is debris
+        // around bigger art), and "5 mm is too small, use 5 mm" helps nobody.
+        const bandH = b.maxY - b.minY;
+        if (bandH < TEXT_READS_BEST_MM && b.maxX - b.minX >= ROW_MIN_ASPECT * bandH) out.push(b);
       }
       run = [];
     };

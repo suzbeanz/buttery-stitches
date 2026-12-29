@@ -7,7 +7,7 @@ import { otsuThreshold, prepareLineForOcr, cleanOcrText, readingMatchesGlyphs, u
 import { applyManualText, detectTextClusters, type ManualTextResult } from "./manualText";
 import { imageDataToObjects, livePaintObjects, detectLineArt, suggestColorCount } from "./index";
 import type { EmbObject, Path } from "../../types/project";
-import { tooSmallTextRows } from "./smallDetail";
+import { tooSmallTextRows, SMALL_TEXT_WARN_MM, TEXT_READS_BEST_MM } from "./smallDetail";
 
 /**
  * Regression locks for the image-wizard quality pass: each test pins one
@@ -370,6 +370,15 @@ describe("the tracer reports what it drops as too small to stitch", () => {
     const rows = tooSmallTextRows(r.tooSmall ?? []);
     expect(rows.length).toBe(1);
     expect(rows[0].maxX - rows[0].minX).toBeGreaterThan(25); // ~200px × 0.153
+  });
+});
+
+describe("the too-small message never contradicts itself", () => {
+  it("debris as tall as readable lettering is not reported as small text", () => {
+    const row = (h: number) => Array.from({ length: 20 }, (_, i) => ({ minX: 10 + i * 2, minY: 50, maxX: 10.4 + i * 2, maxY: 50 + h }));
+    expect(tooSmallTextRows(row(2))).toHaveLength(1);
+    expect(tooSmallTextRows(row(TEXT_READS_BEST_MM + 0.2))).toHaveLength(0);
+    expect(SMALL_TEXT_WARN_MM).toBeLessThan(TEXT_READS_BEST_MM);
   });
 });
 

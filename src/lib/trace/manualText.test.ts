@@ -2,7 +2,7 @@ import { describe, it, expect } from "vitest";
 import { readFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
-import { detectTextClusters, placeManualText, placeGuidedText, applyManualText } from "./manualText";
+import { detectTextClusters, smallTextLines, placeManualText, placeGuidedText, applyManualText } from "./manualText";
 import { parseFont } from "../text/fonts";
 import { makeObjectFromPaths } from "../objects";
 import { pathsBounds } from "../geometry";
@@ -251,5 +251,50 @@ describe("arched (circle) lettering", () => {
     const cl = detectTextClusters([{ ...object, text: undefined }]);
     expect(cl).toHaveLength(1);
     expect(cl[0].arc).toBeUndefined();
+  });
+});
+
+describe("smallTextLines — lettering that traced but won't read once stitched", () => {
+  const font = loadTtf("Oswald-Medium.ttf");
+  /** Glyph outlines whose CAPITALS stand `capMm` tall, centred at (50, y).
+   *  layoutText sizes a line by its full extent (tails included), so a leading
+   *  "H" is set with it, measured, and dropped. */
+  const line = (text: string, capMm: number, y: number, deg = 0): Path[] => {
+    const [h, ...rest] = layoutText({ text: `H${text}`, font, fontId: "oswald", heightMm: 10, colorId: "c", name: text }).object.paths;
+    const hb = pathsBounds([h])!, b = pathsBounds(rest)!;
+    const k = capMm / (hb.maxY - hb.minY), mx = (b.minX + b.maxX) / 2, my = (hb.minY + hb.maxY) / 2;
+    const a = (deg * Math.PI) / 180, c = Math.cos(a), n = Math.sin(a);
+    return rest.map((r) => r.map((p) => {
+      const u = (p.x - mx) * k, v = (p.y - my) * k;
+      return { x: 50 + u * c - v * n, y: y + u * n + v * c };
+    }));
+  };
+  const fill = (paths: Path[]) => makeObjectFromPaths("fill", paths, "c1");
+
+  it("reports the letters' own size, not the line's extent with its descenders", () => {
+    for (const mm of [3, 4]) {
+      for (const text of ["SINCE 2019", "garden supply"]) {
+        const got = smallTextLines([fill(line(text, mm, 50))]);
+        expect(got, `${text} ${mm}mm`).toHaveLength(1);
+        expect(Math.abs(got[0] - mm), `${text} ${mm}mm read as ${got[0]}`).toBeLessThan(0.45);
+      }
+    }
+  });
+  it("stays quiet for lettering at the recommended size", () => {
+    for (const text of ["SINCE 2019", "garden supply"]) expect(smallTextLines([fill(line(text, 5, 50))])).toHaveLength(0);
+  });
+  it("finds a caption even when stacked same-colour lines hide it from the text areas", () => {
+    const art = [fill([...line("LOOM MILLS", 6, 40), ...line("SINCE EIGHTY", 4, 48), ...line("FINE WOOL GOODS", 3.5, 55)])];
+    const areas = detectTextClusters(art, 0).filter((c) => (c.letterHeightMm ?? 99) < 4.5);
+    const lines = smallTextLines(art);
+    expect(lines).toHaveLength(2);
+    expect(areas.length).toBeLessThan(2); // why text areas alone can't drive the warning
+  });
+  it("finds angled small text", () => {
+    expect(smallTextLines([fill(line("SINCE 2019", 3.5, 50, 40))])).toHaveLength(1);
+  });
+  it("does not call a row of identical beads, or three feather marks, text", () => {
+    expect(smallTextLines(word(10, 20, 10, 3, 1.5, "c1"))).toHaveLength(0);
+    expect(smallTextLines([glyph(20, 20, 2, "c1"), glyph(26, 20, 3, "c1"), glyph(32, 20, 2.5, "c1")])).toHaveLength(0);
   });
 });

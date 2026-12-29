@@ -18,6 +18,7 @@ import { readTextLines } from "../lib/trace/ocr";
 import { prepareLineForOcr, cleanOcrText, readingMatchesGlyphs, unrollArcBand } from "../lib/trace/ocrPrep";
 import {
   detectTextClusters,
+  smallTextLines,
   placeManualText,
   placeGuidedText,
   applyManualText,
@@ -32,7 +33,7 @@ import { matchColorsToChart } from "../lib/thread/match";
 import { carryColorEdits } from "../lib/thread/carryEdits";
 import { THREAD_CHARTS } from "../lib/thread/catalog";
 import { pathsBounds, type Bounds } from "../lib/geometry";
-import { tooSmallTextRows } from "../lib/trace/smallDetail";
+import { tooSmallTextRows, TEXT_READS_BEST_MM } from "../lib/trace/smallDetail";
 import { recolorThread } from "../lib/trace/colorname";
 import { isLightThread } from "../lib/thread/match";
 import { polygonArea } from "../lib/trace/classify";
@@ -175,6 +176,9 @@ export default function AutoDigitizeDialog({
   // Lines of lettering the trace had to drop as too small to stitch at this
   // size — said out loud instead of vanishing (a 10px tagline under a logo).
   const [smallTextRows, setSmallTextRows] = useState<Bounds[]>([]);
+  // Lines that DID trace but whose letters are too small to read once sewn
+  // (lettering size, mm, smallest first).
+  const [hardToReadLines, setHardToReadLines] = useState<number[]>([]);
   const [keptIds, setKeptIds] = useState<Set<string>>(new Set());
   // COLOUR EDITS SURVIVE A RE-TRACE. Changing the colour count (or detail)
   // re-traces with fresh colour ids; recolours, renames and skips used to be
@@ -415,6 +419,7 @@ export default function AutoDigitizeDialog({
         tracedRef.current = new Map(colors.map((c) => [c.id, { rgb: c.rgb, name: c.name }]));
         setResult({ colors: carried, objects: finalObjects });
         setSmallTextRows("tooSmall" in traced && traced.tooSmall ? tooSmallTextRows(traced.tooSmall) : []);
+        setHardToReadLines(smallTextLines(finalObjects));
         // Keep all by default each trace — except colours whose earlier twin the
         // user had skipped.
         setKeptIds(new Set(carried.filter((c) => !skipped.has(c.id)).map((c) => c.id)));
@@ -795,8 +800,22 @@ export default function AutoDigitizeDialog({
               <span>
                 {smallTextRows.length === 1 ? "A line of small text" : `${smallTextRows.length} lines of small text`} (about{" "}
                 {Math.max(0.1, Math.round((smallTextRows[0].maxY - smallTextRows[0].minY) * 10) / 10)} mm tall) is too small
-                to stitch at this size and was left out. Embroidered lettering needs about 4 mm — make the design
+                to stitch at this size and was left out. Embroidered lettering reads best at {TEXT_READS_BEST_MM} mm or taller — make the design
                 larger, or add the words afterwards with the Text tool at a sewable size.
+              </span>
+            </p>
+          </div>
+        )}
+
+        {hardToReadLines.length > 0 && (
+          <div className="mb-3 rounded bg-butter-200 px-2 py-1.5 text-[12px] text-navy" data-hard-to-read>
+            <p className="flex gap-1.5">
+              <AlertTriangle size={14} className="mt-0.5 shrink-0 text-stamp" aria-hidden />
+              <span>
+                {hardToReadLines.length === 1 ? "A line of small text" : `${hardToReadLines.length} lines of small text`}{" "}
+                (letters about {hardToReadLines[0].toFixed(1)} mm tall) will be hard to read once stitched. Embroidered
+                lettering reads best at {TEXT_READS_BEST_MM} mm or taller — make the design larger, or leave the small
+                words out.
               </span>
             </p>
           </div>
