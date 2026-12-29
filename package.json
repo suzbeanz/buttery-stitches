@@ -14,6 +14,7 @@
     "test:watch": "vitest",
     "e2e": "playwright test",
     "bench": "vite-node scripts/bench.ts",
+    "bench:art": "vite-node scripts/artbench.ts --",
     "derisk": "node scripts/derisk-pyodide.mjs",
     "typecheck": "tsc -b --force"
   },

@@ -49,3 +49,19 @@ the baseline already surfaces:
 Next levers (highest first): a **guidance vector field** generalizing the
 turning/flow fills (coverage + smoothness), then a **global routing optimizer**
 (travel + trims).
+
+## The art bench
+
+```bash
+npm run bench:art              # all designs, rewrites art-baseline.txt
+npm run bench:art -- owl       # just the designs whose name contains "owl"
+```
+
+`bench/art/designs.ts` holds original logos, stacked lettering, badges, line art
+and cartoons. Each one goes through the real pipeline (colour count → trace →
+Clean up → stitches) and prints one line in [`art-baseline.txt`](./art-baseline.txt):
+colours, objects, stitches, trims, and how many real lines of lettering the
+wizard's Text step found. `FALSE n` counts text areas on things that aren't
+text. Run it before and after a tracing change and read the diff.
+
+It renders in a browser; set `CHROMIUM_PATH` if Playwright's own is not installed.

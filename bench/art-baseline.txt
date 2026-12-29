@@ -1,0 +1,33 @@
+stack-mill           std  colors  2 objects  3  stitches   4156 trims  31  text 0/3  missed: LOOM MILLS | SINCE EIGHTY | FINE WOOL GOODS
+stack-mill-q45       std  colors  2 objects  3  stitches   4391 trims  33  text 0/3  missed: LOOM MILLS | SINCE EIGHTY | FINE WOOL GOODS
+stack-two-equal      std  colors  2 objects  2  stitches   3173 trims  13  text 0/2  missed: RIVER | STONE
+stack-three-equal    std  colors  2 objects  3  stitches   4640 trims  27  text 0/3  missed: THE OLD | COPPER | KETTLE
+stack-lower          std  colors  2 objects  3  stitches   3873 trims  20  text 0/2  missed: happy | puppy days
+stack-serif          std  colors  2 objects  3  stitches   3187 trims  24  text 0/3  missed: Wren | Thistle | Candle Works
+stack-tight          std  colors  2 objects  3  stitches   3075 trims  19  text 0/3  missed: NORTH | FIELD | SUPPLY
+stack-left           std  colors  2 objects  3  stitches   3439 trims  38  text 0/3  missed: Open early | Bread and jam | Closed
+stack-angled         std  colors  2 objects  3  stitches   2451 trims  16  text 0/2  missed: SUNDAY | RACERS
+stack-columns        std  colors  2 objects  3  stitches   2113 trims  16  text 0/4  missed: EAST | WEST | SALT | SAND
+stack-on-badge       std  colors  2 objects  4  stitches   7064 trims  10  text 0/2  missed: QUIET | HOLLOW
+stack-small-card     std  colors  3 objects  4  stitches   4115 trims  37  text 0/3  small 3.9  missed: Marlow Repairs | clocks and radios | ask for Nell
+big-and-small        std  colors  2 objects  2  stitches   3695 trims  25  text 1/2  small 4.2  missed: HARBOR
+two-colour           std  colors  4 objects  7  stitches   4598 trims  28  text 3/3
+one-line             std  colors  2 objects  3  stitches   2075 trims   8  text 0/1  missed: Juniper
+angled-line          std  colors  2 objects  3  stitches   1880 trims  11  text 1/1
+arc-badge            std  colors  2 objects  6  stitches   9302 trims  25  text 2/3  missed: OAK
+arc-badge-q60        std  colors  2 objects  6  stitches   9127 trims  23  text 2/3 FALSE 1  missed: OAK
+shield               std  colors  2 objects  5  stitches   7527 trims   6  text 1/2  missed: HB
+shield-q60           std  colors  3 objects  6  stitches   7599 trims  22  text 1/2  missed: HB
+bar-gap              std  colors  3 objects  5  stitches   4763 trims  28  text 2/2
+script               std  colors  2 objects  3  stitches   2959 trims   8  text 0/1  missed: Willow
+owl                  std  colors  5 objects  6  stitches   6085 trims  13  text 0/0
+owl-q60              std  colors  5 objects  6  stitches   6065 trims  13  text 0/0
+cat-lines            std  colors  3 objects  4  stitches   5203 trims   6  text 0/0
+bear                 std  colors  3 objects  4  stitches   5781 trims   6  text 0/0
+paws                 std  colors  1 objects  1  stitches   2016 trims   7  text 0/0 FALSE 3
+fish-scales          std  colors  3 objects  4  stitches   4568 trims  19  text 0/0
+bricks               std  colors  1 objects  1  stitches   6117 trims  35  text 0/0
+confetti             std  colors  1 objects  1  stitches   3100 trims  41  text 0/0
+leaves               std  colors  1 objects  2  stitches   2533 trims  21  text 0/0
+bead-ring            std  colors  2 objects  2  stitches   4763 trims  26  text 0/0
+TOTAL  text lines found 13/53, false 4
