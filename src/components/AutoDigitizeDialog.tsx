@@ -158,7 +158,7 @@ export default function AutoDigitizeDialog({
   // dark-on-light) and its box PRE-FILLED, so the default result is crisp
   // lettering instead of traced pixels — the user only checks the spelling.
   // Boxes the user has typed in are never overwritten.
-  const [ocrStatus, setOcrStatus] = useState<"idle" | "reading" | "read" | "unread">("idle");
+  const [ocrStatus, setOcrStatus] = useState<"idle" | "reading" | "read" | "unread" | "unavailable">("idle");
   const [autoReadIds, setAutoReadIds] = useState<Set<string>>(new Set());
   const userTypedIds = useRef<Set<string>>(new Set());
   const [font, setFont] = useState<Font | null>(null);
@@ -461,6 +461,7 @@ export default function AutoDigitizeDialog({
     readTextLines(usable.map(([c]) => c))
       .then((readings) => {
         if (!alive) return;
+        if (!readings) return setOcrStatus("unavailable");
         const filled: Record<string, string> = {};
         readings.forEach((r, k) => {
           const cl = textClusters[usable[k][1]];
@@ -1112,7 +1113,9 @@ export default function AutoDigitizeDialog({
                 </>
               ) : (
                 <>
-                  We spotted {textClusters.length === 1 ? "a text area" : `${textClusters.length} text areas`}.
+                  We spotted {textClusters.length === 1 ? "a text area" : `${textClusters.length} text areas`}.{" "}
+                  {ocrStatus === "unavailable" &&
+                    "We couldn't load the automatic reader (it needs the internet), so this one's yours. "}
                   Type the exact words so each sews sharp instead of tracing rough pixels. Leave a box
                   blank to keep the plain trace.
                 </>

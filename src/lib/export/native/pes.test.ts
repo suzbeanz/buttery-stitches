@@ -217,14 +217,14 @@ describe("encodePes (v1)", () => {
 
 describe("PEC colour slots stay the thread's colour family", () => {
   it("an owl's five browns never land on grey (Pewter) or any slot ΔE > 20 off", async () => {
-    const { buildUniquePalette, PEC_PALETTE } = await import("./pes");
+    const { chartSlots, PEC_PALETTE } = await import("../../thread/machineCharts");
     const { colorDistance } = await import("../../thread/match");
     const browns: [number, number, number][] = [
       [36, 26, 20], [111, 71, 43], [139, 94, 60], [166, 117, 77], [192, 143, 98], [232, 201, 160],
     ];
-    const idx = buildUniquePalette(browns.map(([r, g, b]) => (r << 16) | (g << 8) | b));
+    const idx = chartSlots(browns.map(([r, g, b]) => (r << 16) | (g << 8) | b), PEC_PALETTE);
     idx.forEach((i, k) => {
-      const nearestDe = Math.min(...PEC_PALETTE.filter(Boolean).map((p) => colorDistance(browns[k], p!)));
+      const nearestDe = Math.min(...PEC_PALETTE.filter((p) => p !== null).map((p) => colorDistance(browns[k], p)));
       expect(colorDistance(browns[k], PEC_PALETTE[i]!), `brown ${k} → slot ${i}`).toBeLessThanOrEqual(Math.max(20, nearestDe));
     });
   });

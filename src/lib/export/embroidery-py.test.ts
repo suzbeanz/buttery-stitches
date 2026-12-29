@@ -3,6 +3,7 @@ import { spawnSync } from "node:child_process";
 import { readFileSync } from "node:fs";
 import { join } from "node:path";
 import type { StitchPlan, ImportedPlan } from "./index";
+import { chartSlots, fixPecSlots, snapPlanToJef, JEF_PALETTE, PEC_PALETTE } from "../thread/machineCharts";
 
 /**
  * ROUND-TRIP tests for the Python-path writers (embroidery.py + pyembroidery):
@@ -83,7 +84,18 @@ const hoopEdge: StitchPlan = {
   ],
 };
 
-const designs = { multiColor, longJump, trimHeavy, hoopEdge } as const;
+/** Threads from our own chart (Black, Navy, Coffee, Blush), none chart-exact:
+ *  pyembroidery's matcher calls the first two Olive Green and Dark Gray. */
+const everydayRgbs = [0x141416, 0x16264e, 0x463226, 0xf4c6c8];
+const everyday: StitchPlan = {
+  blocks: everydayRgbs.map((rgb, i) => ({
+    rgb,
+    cmds: [["s", 0, i * 40], ["s", 40, i * 40], ["s", 80, i * 40]],
+  })),
+};
+const everydayJef = snapPlanToJef(everyday);
+
+const designs = { multiColor, longJump, trimHeavy, hoopEdge, everyday, everydayJef } as const;
 type DesignName = keyof typeof designs;
 
 const FORMATS = ["dst", "pes", "pes6", "jef", "exp", "vp3", "tbf"] as const;
@@ -232,6 +244,21 @@ describe.skipIf(!available)("Python-path writers (embroidery.py + pyembroidery r
         Math.abs((a & 0xff) - (b & 0xff));
       const want = [0xed171f, 0x0e1f7c, 0x000000];
       c.threads.forEach((t, i) => expect(dist(t, want[i]), `thread ${i}`).toBeLessThan(160));
+    });
+
+    it("JEF: everyday threads are read back as the Janome colour we chose", () => {
+      const want = chartSlots(everydayRgbs, JEF_PALETTE).map((i) => JEF_PALETTE[i]!);
+      expect(results!.everydayJef.jef.threads).toEqual(want.map(([r, g, b]) => (r << 16) | (g << 8) | b));
+      expect(results!.everydayJef.jef.commands).toEqual(results!.everyday.jef.commands);
+    });
+
+    it("PES v6: our slots replace the writer's in the PEC block, nothing else", () => {
+      const raw = bytesOf(results!.everyday.pes6);
+      const fixed = fixPecSlots(raw, everydayRgbs);
+      const at = new DataView(raw.buffer).getUint32(8, true) + 49;
+      expect([...raw.slice(at, at + 4)]).not.toEqual(chartSlots(everydayRgbs, PEC_PALETTE));
+      expect([...fixed.slice(at, at + 4)]).toEqual(chartSlots(everydayRgbs, PEC_PALETTE));
+      expect([...fixed].filter((v, i) => v !== raw[i] && (i < at || i >= at + 4))).toHaveLength(0);
     });
 
     it("colorless formats (dst, exp) get DISTINCT placeholder blocks, not all-black", () => {

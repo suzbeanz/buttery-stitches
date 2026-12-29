@@ -8,6 +8,9 @@
  *
  * The PASS bar is FUNCTIONAL equivalence: identical STITCH penetration points
  * (in order), identical COLOR_CHANGE count/positions, identical thread RGB list.
+ * The plans use exact Brother chart colours, on which both writers must agree;
+ * for any other thread we choose the slot differently on purpose
+ * (src/lib/thread/machineCharts.ts).
  * Needle-up JUMP intermediate waypoints may differ by <=1 unit (ignored, like
  * the DST oracle did via filter(s => s[2] !== 1)); thumbnail pixels are ignored.
  *

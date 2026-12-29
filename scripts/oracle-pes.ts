@@ -14,22 +14,22 @@ const sq = (cx: number, cy: number, r: number): PlanCmd[] => [
 ];
 
 const PLANS: { name: string; plan: StitchPlan }[] = [
-  { name: "single square", plan: { blocks: [{ rgb: 0x2050c0, cmds: sq(0, 0, 200) }] } },
+  { name: "single square", plan: { blocks: [{ rgb: 0x0a55a3, cmds: sq(0, 0, 200) }] } },
   {
     name: "two colors + trim",
     plan: { blocks: [
-      { rgb: 0xcc2020, cmds: [...sq(-300, 0, 150), ["t"]] },
-      { rgb: 0x2050c0, cmds: sq(300, 0, 150) },
+      { rgb: 0xed171f, cmds: [...sq(-300, 0, 150), ["t"]] },
+      { rgb: 0x0a55a3, cmds: sq(300, 0, 150) },
     ] },
   },
-  { name: "long stitch (needs split)", plan: { blocks: [{ rgb: 0x10a020, cmds: [["s", 0, 0], ["s", 1500, 0], ["s", 1500, 1500]] }] } },
-  { name: "with jump", plan: { blocks: [{ rgb: 0x808080, cmds: [["s", 0, 0], ["j", 500, 500], ["s", 600, 600], ["s", 700, 500]] }] } },
+  { name: "long stitch (needs split)", plan: { blocks: [{ rgb: 0x2f7e20, cmds: [["s", 0, 0], ["s", 1500, 0], ["s", 1500, 1500]] }] } },
+  { name: "with jump", plan: { blocks: [{ rgb: 0x878787, cmds: [["s", 0, 0], ["j", 500, 500], ["s", 600, 600], ["s", 700, 500]] }] } },
   {
     name: "three colors",
     plan: { blocks: [
-      { rgb: 0xcc2020, cmds: sq(-400, 0, 120) },
-      { rgb: 0x20a040, cmds: sq(0, 0, 120) },
-      { rgb: 0x2050c0, cmds: sq(400, 0, 120) },
+      { rgb: 0xed171f, cmds: sq(-400, 0, 120) },
+      { rgb: 0x00673e, cmds: sq(0, 0, 120) },
+      { rgb: 0x0a55a3, cmds: sq(400, 0, 120) },
     ] },
   },
 ];

@@ -1,5 +1,5 @@
 import type { StitchPlan, PlanCmd } from "../index";
-import { colorDistance } from "../../thread/match";
+import { chartSlots, PEC_PALETTE } from "../../thread/machineCharts";
 
 /**
  * Native Brother PES (version 1) embroidery file writer — pure TypeScript, no
@@ -18,8 +18,9 @@ import { colorDistance } from "../../thread/match";
  * src/lib/export/embroidery.py: between colour blocks a TRIM then COLOR_CHANGE;
  * END at the finish). It is validated against pyembroidery as an oracle
  * (scripts/oracle-pes.ts / .mjs) — the gate is FUNCTIONAL equivalence (decoded
- * stitch penetrations + thread colors match; the oracle's plans have also been
- * byte-identical, but jumps/thumbnails are not part of the gate). The machine
+ * stitch penetrations match, and thread colors for chart-exact threads; jumps/
+ * thumbnails are not part of the gate). Colour slots deviate on purpose: see
+ * ../../thread/machineCharts.ts. The machine
  * sews the same design the Python path produced — without the runtime download
  * that fails on memory-constrained phones.
  *
@@ -41,115 +42,6 @@ const COLOR_CHANGE = 5;
 
 /** One entry in the flattened pyembroidery stitch list: [x, y, command]. */
 type Stitch = [number, number, number];
-
-// ---------------------------------------------------------------------------
-// Brother PEC thread palette (EmbThreadPec.get_thread_set). Index 0 is a
-// sentinel `None`; real colours are 1..64. RGB triples, in chart order.
-// ---------------------------------------------------------------------------
-export const PEC_PALETTE: ([number, number, number] | null)[] = [
-  null,
-  [14, 31, 124], [10, 85, 163], [0, 135, 119], [75, 107, 175], [237, 23, 31],
-  [209, 92, 0], [145, 54, 151], [228, 154, 203], [145, 95, 172], [158, 214, 125],
-  [232, 169, 0], [254, 186, 53], [255, 255, 0], [112, 188, 31], [186, 152, 0],
-  [168, 168, 168], [125, 111, 0], [255, 255, 179], [79, 85, 86], [0, 0, 0],
-  [11, 61, 145], [119, 1, 118], [41, 49, 51], [42, 19, 1], [246, 74, 138],
-  [178, 118, 36], [252, 187, 197], [254, 55, 15], [240, 240, 240], [106, 28, 138],
-  [168, 221, 196], [37, 132, 187], [254, 179, 67], [255, 243, 107], [208, 166, 96],
-  [209, 84, 0], [102, 186, 73], [19, 74, 70], [135, 135, 135], [216, 204, 198],
-  [67, 86, 7], [253, 217, 222], [249, 147, 188], [0, 56, 34], [178, 175, 212],
-  [104, 106, 176], [239, 227, 185], [247, 56, 102], [181, 75, 100], [19, 43, 26],
-  [199, 1, 86], [254, 158, 50], [168, 222, 235], [0, 103, 62], [78, 41, 144],
-  [47, 126, 32], [255, 204, 204], [255, 217, 17], [9, 91, 166], [240, 249, 112],
-  [227, 243, 91], [255, 153, 0], [255, 240, 141], [255, 200, 200],
-];
-
-/** Redmean colour distance (EmbThread.color_distance_red_mean). Integer math,
- *  matched bit-for-bit to pyembroidery so nearest-colour ties resolve the same. */
-function colorDistanceRedMean(
-  r1: number, g1: number, b1: number, r2: number, g2: number, b2: number,
-): number {
-  const redMean = Math.round((r1 + r2) / 2);
-  const r = r1 - r2;
-  const g = g1 - g2;
-  const b = b1 - b2;
-  return (((512 + redMean) * r * r) >> 8) + 4 * g * g + (((767 - redMean) * b * b) >> 8);
-}
-
-/** Nearest entry in a palette (may contain null holes), `<=` so later ties win —
- *  exactly EmbThread.find_nearest_color_index. */
-function findNearestColorIndex(
-  rgb: number,
-  palette: ([number, number, number] | null)[],
-): number | null {
-  const red = (rgb >> 16) & 0xff;
-  const green = (rgb >> 8) & 0xff;
-  const blue = rgb & 0xff;
-  let closest: number | null = null;
-  let best = Infinity;
-  for (let i = 0; i < palette.length; i++) {
-    const t = palette[i];
-    if (t === null) continue;
-    const dist = colorDistanceRedMean(red, green, blue, t[0], t[1], t[2]);
-    if (dist <= best) {
-      best = dist;
-      closest = i;
-    }
-  }
-  return closest;
-}
-
-/**
- * EmbThread.build_unique_palette: assign each *unique* thread its nearest free
- * chart slot (slots are consumed, not reused), then map every thread (in order)
- * to its nearest slot among the assigned ones. Returns one index per thread.
- *
- * Iteration over the unique set follows pyembroidery's `set(threadlist)` —
- * insertion order is irrelevant to the result because each unique colour claims
- * a distinct slot greedily; we iterate first-seen order, matching CPython's set
- * behaviour closely enough that the final per-thread indices agree (validated by
- * the oracle).
- */
-/** CIELAB ΔE beyond which a fallback PEC slot reads as a different colour. */
-const PEC_FREE_SLOT_MAX_DE = 20;
-
-export function buildUniquePalette(threadRgbs: number[]): number[] {
-  const chart: ([number, number, number] | null)[] = PEC_PALETTE.map((c) => c);
-  const lookup: ([number, number, number] | null)[] = new Array(PEC_PALETTE.length).fill(null);
-  const seen = new Set<number>();
-  const pinned = new Map<number, number>();
-  for (const rgb of threadRgbs) {
-    if (seen.has(rgb)) continue;
-    seen.add(rgb);
-    const index = findNearestColorIndex(rgb, chart);
-    if (index === null) break;
-    // Deviation from pyembroidery: when this thread's nearest FREE slot is a
-    // different colour to the eye (a fourth owl brown pushed onto grey
-    // "Pewter"), it SHARES its true nearest slot instead. Machines that read
-    // only the PEC index then show brown for every brown; the exact RGB still
-    // travels in the thread list. Byte output is unchanged whenever no thread
-    // falls that far.
-    // (Judged in CIELAB: pyembroidery's redmean metric itself ranks grey
-    // Pewter nearest to a mid brown.)
-    const own: [number, number, number] = [(rgb >> 16) & 255, (rgb >> 8) & 255, rgb & 255];
-    if (colorDistance(own, PEC_PALETTE[index]!) > PEC_FREE_SLOT_MAX_DE) {
-      let nearest = index;
-      let nd = Infinity;
-      PEC_PALETTE.forEach((c, i) => {
-        if (!c) return;
-        const d = colorDistance(own, c);
-        if (d < nd) [nd, nearest] = [d, i];
-      });
-      if (nearest !== index) {
-        lookup[nearest] = PEC_PALETTE[nearest];
-        pinned.set(rgb, nearest);
-        continue;
-      }
-    }
-    chart[index] = null; // entries may not be reused
-    lookup[index] = PEC_PALETTE[index];
-  }
-  return threadRgbs.map((rgb) => pinned.get(rgb) ?? findNearestColorIndex(rgb, lookup) ?? 0);
-}
 
 // ---------------------------------------------------------------------------
 // A growable byte buffer with pyembroidery's little-endian write helpers and a
@@ -578,8 +470,7 @@ function writePesEmbSewSegSegments(
 }
 
 /** write_pes_blocks: the CEmbOne/CSewSeg pair. threadCodes is the per-thread
- *  PEC chart index used to colour the vector segments (find_nearest_color_index
- *  against the full chart, matching pyembroidery's get_as_segments_blocks). */
+ *  PEC chart index used to colour the vector segments. */
 function writePesBlocks(
   w: ByteWriter,
   stitches: Stitch[],
@@ -827,7 +718,7 @@ function pecEncode(w: ByteWriter, stitches: Stitch[]): void {
 /** write_pec_header: LA label, palette stride/height, the colour palette, and
  *  the fixed padding to a 512-byte-aligned-ish header. Returns the per-thread
  *  chart indices (for the colour-change byte sequence count). */
-function writePecHeader(w: ByteWriter, label: string, threadRgbs: number[]): void {
+function writePecHeader(w: ByteWriter, label: string, slots: number[]): void {
   // Printable ASCII only (the PEC header is a fixed ASCII block shown on the
   // machine panel; control/high bytes corrupt it), 8 chars max like Brother.
   const name = label.replace(/[^\x20-\x7e]+/g, " ").slice(0, 8);
@@ -836,11 +727,10 @@ function writePecHeader(w: ByteWriter, label: string, threadRgbs: number[]): voi
   w.u8(Math.trunc(48 / 8)); // PEC byte stride (icon width 48)
   w.u8(PEC_ICON_HEIGHT);
 
-  const colorIndexList = buildUniquePalette(threadRgbs);
-  const currentThreadCount = colorIndexList.length;
+  const currentThreadCount = slots.length;
   if (currentThreadCount !== 0) {
     w.bytes([0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20, 0x20]);
-    const list = [currentThreadCount - 1, ...colorIndexList];
+    const list = [currentThreadCount - 1, ...slots];
     if (list[0] >= 255) throw new Error("native PES: too many color changes");
     w.bytes(list);
   } else {
@@ -875,11 +765,11 @@ function writePecBlock(
 function writePec(
   w: ByteWriter,
   stitches: Stitch[],
-  threadRgbs: number[],
+  slots: number[],
   label: string,
 ): void {
   const ext = bounds(stitches);
-  writePecHeader(w, label, threadRgbs);
+  writePecHeader(w, label, slots);
   writePecBlock(w, stitches, ext);
   writePecGraphics(w, stitches, ext);
 }
@@ -893,9 +783,9 @@ export function encodePes(plan: StitchPlan, info: PesHeaderInfo = {}): Uint8Arra
   const { stitches, threads } = flattenPlan(splitBlocksAtStops(plan));
   const label = info.label ?? "Untitled";
 
-  // Per-thread PEC chart index for the vector segments (against the full chart,
-  // matching get_as_segments_blocks' find_nearest_color_index).
-  const threadCodes = threads.map((rgb) => findNearestColorIndex(rgb, PEC_PALETTE) ?? 0);
+  // One chart slot per thread, for the vector segments (what software draws) and
+  // the PEC header (what the machine shows) alike. v1 stores no RGB at all.
+  const slots = chartSlots(threads, PEC_PALETTE);
 
   const w = new ByteWriter();
   w.ascii("#PES0001");
@@ -924,11 +814,11 @@ export function encodePes(plan: StitchPlan, info: PesHeaderInfo = {}): Uint8Arra
     w.u16(0x01);
     w.u16(0xffff);
     w.u16(0x0000);
-    writePesBlocks(w, stitches, threadCodes, left, top, right, bottom, cx, cy);
+    writePesBlocks(w, stitches, slots, left, top, right, bottom, cx, cy);
   }
 
   w.patchU32(pecPointerPos, w.length);
-  writePec(w, stitches, threads, label);
+  writePec(w, stitches, slots, label);
 
   return w.toUint8Array();
 }

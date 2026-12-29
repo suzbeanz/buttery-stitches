@@ -2,7 +2,8 @@ import { getPyodide, type LoadStage, type PyodideInterface } from "../pyodide/lo
 import { workerAvailable, exportViaWorker, importViaWorker } from "../pyodide/workerClient";
 import { encodeDst, encodeT01 } from "./native/dst";
 import { decodeTernaryPlan } from "./native/ternary-decode";
-import { encodePes } from "./native/pes";
+import { encodePes, splitBlocksAtStops } from "./native/pes";
+import { fixPecSlots, snapPlanToJef } from "../thread/machineCharts";
 import { encodeExp } from "./native/exp";
 import embroideryPy from "./embroidery.py?raw";
 import type { Project, ThreadColor } from "../../types/project";
@@ -342,7 +343,10 @@ export async function exportToBytes(
   // so the machine never silently turns a long stitch into a jump/trim. The
   // plan JSON carries the design name to the Python-path writers (pyembroidery
   // metadata) — no separate channel needed through the worker protocol.
-  const safe = { ...splitPlanForFormat(plan, format), name };
+  const split = { ...splitPlanForFormat(plan, format), name };
+  const safe = format === "jef" ? snapPlanToJef(split) : split;
+  const finish = (bytes: Uint8Array) =>
+    format === "pes" ? fixPecSlots(bytes, splitBlocksAtStops(safe).blocks.map((b) => b.rgb)) : bytes;
 
   // Preferred: run Pyodide in a WORKER, so the multi-second first load (CDN
   // download + WASM compile + wheel install) and the encode itself never
@@ -350,7 +354,7 @@ export async function exportToBytes(
   // worker can't run at all in this embedder.
   if (workerAvailable()) {
     try {
-      return await exportViaWorker(JSON.stringify(safe), format, pesVersion, onStage);
+      return finish(await exportViaWorker(JSON.stringify(safe), format, pesVersion, onStage));
     } catch (err) {
       if (!(err instanceof Error && err.message === "worker-unavailable")) throw err;
     }
@@ -369,7 +373,7 @@ export async function exportToBytes(
 
     // destroy() in finally so the PyProxy can't leak if toJs() throws.
     try {
-      return result.toJs();
+      return finish(result.toJs());
     } finally {
       result.destroy();
     }

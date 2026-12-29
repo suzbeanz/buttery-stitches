@@ -488,6 +488,29 @@ describe("AutoDigitizeDialog (wizard)", () => {
     }
   });
 
+  it("says so when the text reader can't load, and still takes typed words", async () => {
+    vi.mocked(readTextLines).mockImplementation(async () => null);
+    try {
+      vi.mocked(imageDataToObjects).mockReturnValue({
+        colors: [{ id: "c1", rgb: [20, 20, 20], name: "Black" }],
+        objects: Array.from({ length: 6 }, (_, i) => ({
+          id: `g${i}`, name: `g${i}`, type: "fill" as const, colorId: "c1", params: {}, visible: true,
+          paths: [[{ x: 10 + i * 4.5, y: 0 }, { x: 13 + i * 4.5, y: 0 }, { x: 13 + i * 4.5, y: 4 }, { x: 10 + i * 4.5, y: 4 }]],
+        })),
+      });
+      renderDialog();
+      await toColors("6");
+      clickNext();
+      const box = await screen.findByPlaceholderText(/Text area 1/, {}, { timeout: 2000 });
+      await waitFor(() => expect(screen.getByText(/couldn't load the automatic reader/)).toBeTruthy());
+      expect(screen.queryByText(/^Reading the/)).toBeNull();
+      fireEvent.change(box, { target: { value: "HELLO" } });
+      await waitFor(() => expect(previewCount()).toBe("1"));
+    } finally {
+      vi.mocked(readTextLines).mockImplementation(async (lines) => lines.map(() => ({ text: "", confidence: 0 })));
+    }
+  });
+
   it("applies only the kept colors", async () => {
     const onApply = renderDialog();
     await toColors();
