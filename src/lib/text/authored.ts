@@ -40,10 +40,12 @@ const OSWALD: AuthoredAlphabet = {
     [[0.24, 0.5], [0.98, 0.96]], // lower leg
   ],
   M: [
-    [[0.12, 1.0], [0.12, 0.08]], // left stem
-    [[0.15, 0.12], [0.48, 0.6]], // left diagonal to the centre valley
-    [[0.52, 0.6], [0.85, 0.12]], // right diagonal
-    [[0.88, 0.08], [0.88, 1.0]], // right stem
+    // The stems are the longest strokes, so they keep the square top corners
+    // and the diagonals butt against them.
+    [[0.12, 1.0], [0.12, 0.0]], // left stem
+    [[0.24, 0.05], [0.49, 0.97]], // left diagonal: the point stands on the baseline
+    [[0.51, 0.97], [0.76, 0.05]], // right diagonal
+    [[0.88, 0.0], [0.88, 1.0]], // right stem
   ],
   N: [
     [[0.07, 1.0], [0.07, 0.0]], // left stem
@@ -55,10 +57,10 @@ const OSWALD: AuthoredAlphabet = {
     [[0.96, 0.0], [0.5, 1.0]],
   ],
   W: [
-    [[0.04, 0.05], [0.25, 0.9]], // each arm stops short of the shared valley/peak;
-    [[0.3, 0.9], [0.49, 0.4]], //  the residual fill closes the small meeting wedges
-    [[0.51, 0.4], [0.7, 0.9]],
-    [[0.75, 0.9], [0.96, 0.05]],
+    [[0.05, 0.0], [0.27, 1.0]], // four arms meeting point to point, like two Vs:
+    [[0.27, 1.0], [0.49, 0.0]], //  the middle peak is as tall as the letter
+    [[0.51, 0.0], [0.73, 1.0]],
+    [[0.73, 1.0], [0.95, 0.0]],
   ],
   X: [
     [[0.06, 0.0], [0.94, 1.0]],

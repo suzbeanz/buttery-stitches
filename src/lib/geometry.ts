@@ -190,3 +190,19 @@ export function railsFromCenterline(
     offsetPolyline(center, -half, closed),
   ];
 }
+
+/** Even-odd point-in-region test over a fill object's rings (outer + holes). */
+export function pointInRings(p: Point, rings: Point[][]): boolean {
+  let inside = false;
+  for (const ring of rings) {
+    const n = ring.length;
+    for (let i = 0, j = n - 1; i < n; j = i++) {
+      const a = ring[i];
+      const b = ring[j];
+      if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) {
+        inside = !inside;
+      }
+    }
+  }
+  return inside;
+}

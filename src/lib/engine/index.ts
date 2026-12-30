@@ -9,7 +9,7 @@ import { resolveParams, fabricProfile } from "../../types/project";
 import { effectiveProfile } from "./profile";
 import { underlapObjects } from "../trace/underlap";
 import { knockdownPass } from "../fix";
-import { distance, railsFromCenterline, pathsBounds, offsetPolyline } from "../geometry";
+import { distance, railsFromCenterline, pathsBounds, offsetPolyline, pointInRings } from "../geometry";
 import { runningStitch } from "./running";
 import { autoPullCompMm, fillFromWideSatin, satinColumn } from "./satin";
 import { tatamiFill, tatamiConcaveRuns, multiBlendFill, motifFill, motifRunAlong, carvePoints, splitFillRegions, autoFillAngleForRegions, autoFillAngle, crossStitchFill, embossThrows, embossCurvesForBounds } from "./fill";
@@ -22,6 +22,7 @@ import { polygonArea } from "../trace/classify";
 import { weldNonzero, ringsOverlap } from "../boolean";
 import { columnUnderlay, fillUnderlayRuns, satinUnderlay, laydownRuns, LAYDOWN_MIN_AREA_MM2 } from "./underlay";
 import { routeInkPieces, partitionInkComponents, type InkPiece } from "./inkroute";
+import { bareLength, orderStrokes, walkInk } from "./letterroute";
 import { dropShortStitches, resampleByCount, splitLongTravels } from "./resample";
 
 export * from "./running";
@@ -92,26 +93,14 @@ const MAX_COVERED_TRAVEL = 150;
  *  travel rather than trimmed. Kept small so touching elements connect but
  *  anything that would show as a thread slash across open fabric is cut. */
 const EXPOSED_TRAVEL_MAX = 4;
+/** Longest thread (mm) left lying between two LETTERS of a word. A plain hop may
+ *  be 3mm, but between letters that is a bar of thread joining them up; under a
+ *  millimetre the satin's own spread closes over it. */
+const LETTER_BRIDGE_MAX_MM = 1;
 /** Longest gap (mm) bridged with a travel WITHIN one connected fill region (its
  *  own serpentine/spans), so a concave shape connects instead of trimming each
  *  row. Between separate regions, only a hidden or short gap travels. */
 const INTRA_REGION_TRAVEL = 25;
-
-/** Even-odd point-in-region test over a fill object's rings (outer + holes). */
-function pointInRings(p: Point, rings: Point[][]): boolean {
-  let inside = false;
-  for (const ring of rings) {
-    const n = ring.length;
-    for (let i = 0, j = n - 1; i < n; j = i++) {
-      const a = ring[i];
-      const b = ring[j];
-      if (a.y > p.y !== b.y > p.y && p.x < ((b.x - a.x) * (p.y - a.y)) / (b.y - a.y) + a.x) {
-        inside = !inside;
-      }
-    }
-  }
-  return inside;
-}
 
 /**
  * Build a small cluster of real penetrations that lock the thread at `anchor`.
@@ -177,6 +166,9 @@ export interface StitchRun {
    *  separate strokes shouldn't be linked by thread (a buried connector still shows
    *  where it crosses a gap between strokes), so a clean jump+trim is the right move. */
   trimGaps?: boolean;
+  /** outline of the satin-column region this run belongs to (a letter): a hop
+   *  between two of its runs walks along this ink instead of across an opening. */
+  ink?: Path[];
   /** override thread color for this run (multi-blend's second color); defaults to
    *  the object's colorId. */
   colorId?: string;
@@ -1537,6 +1529,7 @@ export function generateObjectRuns(
     }
     const columns = textColumns ? textColumns[regionIdx] : columnsFor(region);
     const usingSatin = columns.length > 0;
+    const firstRun = runs.length;
     const contour = !usingSatin && p.fillStyle === "contour";
     const travelMax = usingSatin ? 8 : 6;
     // Satin and contour rows are dense like satin; tatami's floor must clear its
@@ -1584,7 +1577,13 @@ export function generateObjectRuns(
             // underlay type is the digitizer overruling that, so it falls through.
             contourFill(region, { density: Math.max(1.6, density * 3.5) })
           : fillUnderlayRuns(region, fillAngle, weight, underlayType);
-      for (const run of ulRuns) {
+      // One underlay run per stroke: start with the stroke nearest the letter
+      // before. (Tiered underlay keeps its order: each tier needs the last.)
+      const ulOrdered =
+        (object.text && usingSatin && ulRuns.length === ulColumns.length
+          ? orderStrokes(ulRuns, runs.at(-1)?.pts.at(-1) ?? null, region)
+          : null) ?? ulRuns;
+      for (const run of ulOrdered) {
         for (const sub of splitLongTravels(run, travelMax)) {
           const u = dropShortStitches(sub);
           addRun(runs, u, true, regionIdx, usingSatin);
@@ -2012,7 +2011,7 @@ export function generateObjectRuns(
       // open gap between two branches would show as a thread slash (and for the
       // top-layer line-art it's never really hidden). Continuity instead comes from
       // chaining nearby centerlines into one pass; anything left trims (invisible).
-      for (const run of orderByNearest(tops, cursor)) {
+      for (const run of orderStrokes(tops, cursor, region, object.text ? regions[regionIdx + 1] : undefined) ?? orderByNearest(tops, cursor)) {
         for (const sub of splitLongTravels(run, travelMax)) {
           // Post-drop de-loop here too: merging sub-minimum penetrations can
           // fuse two clean throws into a crossing chord. On accepted satin
@@ -2023,6 +2022,7 @@ export function generateObjectRuns(
           if (r.length) cursor = r[r.length - 1];
         }
       }
+      for (const r of runs.slice(firstRun)) r.ink = region;
     } else {
       // The tatami path needs the same residual safety net as satin/turned:
       // de-looping a sharp taper's row pile (below) leaves a small bare tip —
@@ -2485,6 +2485,7 @@ export function generateDesign(
       stopAfter: run.stopAfter,
       noBareTravel: run.noBareTravel ?? false,
       trimGaps: run.trimGaps ?? false,
+      ink: run.ink,
       colorId: run.colorId ?? g.object.colorId,
     })),
   );
@@ -2939,6 +2940,7 @@ export function generateDesign(
   let prevToward: Point | null = null;
   let prevColor: string | null = null;
   let prevRegionKey: string | null = null;
+  let prevObject: string | null = null;
 
   drawn.forEach((d, di) => {
     const { object, pts } = d;
@@ -2963,22 +2965,33 @@ export function generateDesign(
         !d.noBareTravel &&
         gap > jumpThreshold &&
         gap <= INTRA_REGION_TRAVEL;
+      // Between two letters even a short hop is a visible bar: cut it.
+      const maxHop = !sameRegion && d.ink && object.text && prevObject === object.id
+        ? Math.min(jumpThreshold, LETTER_BRIDGE_MAX_MM)
+        : jumpThreshold;
       const hiddenTravel =
         !colorChanged &&
         !d.trimGaps &&
-        gap > jumpThreshold &&
+        gap > maxHop &&
         gap <= MAX_COVERED_TRAVEL &&
         coveredBetween(prevPoint, start, col, drawOrder.get(object.id) ?? di);
       const shortTravel =
-        !colorChanged && !d.noBareTravel && !d.trimGaps && gap > jumpThreshold && gap <= exposedMax;
+        !colorChanged && !d.noBareTravel && !d.trimGaps && gap > maxHop && gap <= exposedMax;
+      // Inside a letter the checks below are too coarse: a hop under
+      // jumpThreshold is sewn unseen, and the on-ink slack is as wide as the
+      // opening near the point of an M. Walk along the strokes instead.
+      const letterWalk =
+        !colorChanged && sameRegion && d.ink && bareLength(prevPoint, start, d.ink) > 0
+          ? walkInk(prevPoint, start, d.ink)
+          : null;
       // Direct (straight) travel when the move is already safe to stitch.
       let travelPath: Point[] | null =
-        intraTravel || hiddenTravel || shortTravel ? [prevPoint, start] : null;
+        letterWalk ?? (intraTravel || hiddenTravel || shortTravel ? [prevPoint, start] : null);
       // Otherwise, before trimming a same-color move, try to route it UNDER the
       // design's coverage and bury the travel (the pro move) instead of cutting.
-      if (!travelPath && !d.trimGaps && !colorChanged && gap > jumpThreshold && gap <= ROUTE_CAP) {
+      if (!travelPath && !d.trimGaps && !colorChanged && gap > maxHop && gap <= ROUTE_CAP) {
         travelPath = routeUnderCoverage(prevPoint, start, col, drawOrder.get(object.id) ?? di);
-      } else if (travelPath && hiddenTravel && !intraTravel && !shortTravel) {
+      } else if (travelPath && !letterWalk && hiddenTravel && !intraTravel && !shortTravel) {
         // A straight covered move can still lie ON TOP of rows already sewn.
         // When a detour through ground still to come buries most of it — and
         // isn't an absurd walk — take the detour instead.
@@ -2995,11 +3008,15 @@ export function generateDesign(
       if (travelPath) {
         // No pitch ramp on buried travels: they're invisible, and their proven
         // positions are load-bearing for edge-crossing geometry (running.ts).
-        const travel = runningStitch(travelPath, TRAVEL_STITCH, false);
+        // Leg by leg, so every corner gets its own penetration: spaced evenly
+        // over the whole walk, the thread cut the corners it was routed around.
+        const travel = travelPath
+          .slice(1)
+          .flatMap((to, i) => runningStitch([travelPath[i], to], TRAVEL_STITCH, false).slice(i ? 1 : 0));
         for (const pt of travel.slice(1, -1)) {
           out.push({ x: pt.x, y: pt.y, colorId: col, objectId: object.id, travel: true });
         }
-      } else if (colorChanged || gap > jumpThreshold) {
+      } else if (colorChanged || gap > maxHop) {
         // Exposed long move or a color change → cut the thread (clean finish).
         trimmed = true;
         // A trim ends the previous thread run — tie it off by retracing back
@@ -3049,6 +3066,7 @@ export function generateDesign(
     prevToward = pts.length > 1 ? pts[pts.length - 2] : pts[0];
     prevColor = col;
     prevRegionKey = `${object.id}#${d.region}`;
+    prevObject = object.id;
   });
 
   // Tie off the very end of the final thread run.
