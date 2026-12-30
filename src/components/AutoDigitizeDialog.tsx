@@ -24,6 +24,7 @@ import {
   applyManualText,
   type DetectedTextCluster,
 } from "../lib/trace/manualText";
+import { carryWords, placeWord, type PlacedWord } from "../lib/trace/textWords";
 import { loadFont, DEFAULT_FONT_ID } from "../lib/text/fonts";
 import type { Font } from "opentype.js";
 import { parseSvgShapes } from "../lib/trace/svgParse";
@@ -91,6 +92,9 @@ const hexToRgb = (hex: string): [number, number, number] => [
   parseInt(hex.slice(3, 5), 16),
   parseInt(hex.slice(5, 7), 16),
 ];
+
+/** Two taps closer together than this are one double tap. */
+const DOUBLE_TAP_MS = 400;
 
 export default function AutoDigitizeDialog({
   file,
@@ -161,6 +165,10 @@ export default function AutoDigitizeDialog({
   const [ocrStatus, setOcrStatus] = useState<"idle" | "reading" | "read" | "unread" | "unavailable">("idle");
   const [autoReadIds, setAutoReadIds] = useState<Set<string>>(new Set());
   const userTypedIds = useRef<Set<string>>(new Set());
+  // WORDS SURVIVE A RE-TRACE. Each trace finds the text areas afresh, under new
+  // ids, so changing a colour or the detail silently threw typed words away.
+  // The picture hasn't changed, so what was said about a spot still holds.
+  const wordsRef = useRef<PlacedWord[]>([]);
   const [font, setFont] = useState<Font | null>(null);
   // Power tools (per-color stitch style, palette merge/match) stay tucked until
   // asked for, so the first view is calm and most users never need them.
@@ -211,7 +219,19 @@ export default function AutoDigitizeDialog({
   // Colors step is final otherwise (its primary action becomes Add artwork).
   const hasTextStep = textClusters.length > 0;
   const lastStep: WizardStep = hasTextStep ? 2 : 1;
-  const goNext = () => goTo((Math.min(lastStep, step + 1)) as WizardStep);
+  // A DOUBLE TAP is one tap. The next step's button sits where Next was, so the
+  // second tap skipped a step (or added the artwork unseen). Hold the buttons
+  // for a moment after a pointer press; keyboard presses (detail 0) pass.
+  const [settling, setSettling] = useState(false);
+  useEffect(() => {
+    if (!settling) return;
+    const t = setTimeout(() => setSettling(false), DOUBLE_TAP_MS);
+    return () => clearTimeout(t);
+  }, [settling]);
+  const goNext = (e: React.MouseEvent) => {
+    if (e.detail > 0) setSettling(true);
+    goTo((Math.min(lastStep, step + 1)) as WizardStep);
+  };
   const goBack = () => setStep((Math.max(0, step - 1)) as WizardStep);
 
   // Created and revoked by the SAME effect: a useMemo'd URL revoked by an
@@ -251,6 +271,7 @@ export default function AutoDigitizeDialog({
   useEffect(() => {
     let alive = true;
     setLoadFailed(false);
+    wordsRef.current = []; // another picture, other words
     loadImageData(file)
       .then((d) => alive && setImageData(d))
       .catch((e) => {
@@ -427,10 +448,12 @@ export default function AutoDigitizeDialog({
         setExcludedIds(new Set(finalObjects.filter((o) => o.suspectedBackground).map((o) => o.id)));
         setStyleById({}); // a fresh trace = fresh colorIds, so clear overrides
         // Offer the text-retype assist for any text-like clusters in the trace.
-        setTextClusters(detectTextClusters(finalObjects));
-        setTextAssign({}); // fresh trace = fresh cluster ids
-        setAutoReadIds(new Set());
-        userTypedIds.current = new Set();
+        const clusters = detectTextClusters(finalObjects);
+        const words = carryWords(wordsRef.current, clusters);
+        setTextClusters(clusters);
+        setTextAssign(words.assign);
+        setAutoReadIds(words.read);
+        userTypedIds.current = words.typed;
         setOcrStatus("idle");
         setError(
           objects.length === 0
@@ -481,7 +504,8 @@ export default function AutoDigitizeDialog({
             for (const id of ids) if (!userTypedIds.current.has(id) && !(next[id] ?? "").trim()) next[id] = filled[id];
             return next;
           });
-          setAutoReadIds(new Set(ids));
+          setAutoReadIds((prev) => new Set([...prev, ...ids]));
+          for (const id of ids) placeWord(wordsRef.current, textClusters.find((c) => c.id === id)!, filled[id], false);
         }
         setOcrStatus(ids.length > 0 ? "read" : "unread");
       })
@@ -678,14 +702,9 @@ export default function AutoDigitizeDialog({
     // Portaled to <body>: this dialog mounts inside the top bar, and any
     // scroll/transform ancestor there silently clips a fixed overlay on iOS
     // Safari (a header overflow once reduced this dialog to a title sliver).
-    // Click-outside closes; keyboard users dismiss with Escape (useEscapeToClose).
-    // eslint-disable-next-line jsx-a11y/no-static-element-interactions, jsx-a11y/click-events-have-key-events
-    <div
-      className="anim-scrim-in fixed inset-0 z-50 flex items-center justify-center bg-navy/40 p-2 sm:p-4"
-      onClick={(e) => {
-        if (e.target === e.currentTarget) onClose();
-      }}
-    >
+    // A tap OUTSIDE does nothing: on a phone it is a slip, and it threw away
+    // everything typed and chosen. Cancel (or Escape) closes.
+    <div className="anim-scrim-in fixed inset-0 z-50 flex items-center justify-center bg-navy/40 p-2 sm:p-4">
       <div
         ref={dialogRef}
         role="dialog"
@@ -1097,7 +1116,7 @@ export default function AutoDigitizeDialog({
         {/* Text-retype assist — type what small/stylized/rotated text says and it's
             re-set in crisp satin, the professional move OCR can't do. */}
         {step === 2 && textClusters.length > 0 && (
-          <fieldset className="mb-4 rounded-sm border-2 border-ink/15 bg-butter-50 p-3">
+          <fieldset className="mb-4 min-w-0 rounded-sm border-2 border-ink/15 bg-butter-50 p-3">
             <p className="mb-1 font-label text-[10px] font-semibold uppercase tracking-wide text-navy/80">
               {ocrStatus === "read"
                 ? "Text found — check the words for crisp lettering"
@@ -1168,6 +1187,7 @@ export default function AutoDigitizeDialog({
                         next.delete(cl.id);
                         return next;
                       });
+                      placeWord(wordsRef.current, cl, e.target.value, true);
                       setTextAssign((prev) => ({ ...prev, [cl.id]: e.target.value }));
                     }}
                     aria-label={`Text area ${i + 1}${autoReadIds.has(cl.id) ? " (read automatically — check the spelling)" : ""}`}
@@ -1346,10 +1366,11 @@ export default function AutoDigitizeDialog({
           </p>
         )}
 
-        <div className="flex items-center justify-between gap-2">
+        {/* Always in view: on a phone Next sat a screen below the fold. */}
+        <div className="sticky -bottom-3 z-10 -mx-3 -mb-3 flex items-center justify-between gap-2 border-t-2 border-ink/15 bg-cream px-3 py-2 sm:-bottom-5 sm:-mx-5 sm:-mb-5 sm:px-5 sm:py-3">
           <button
             onClick={onClose}
-            className="rounded-sm border-2 border-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-ink hover:bg-butter-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+            className="min-h-11 rounded-sm border-2 border-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-ink hover:bg-butter-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
           >
             Cancel
           </button>
@@ -1357,7 +1378,7 @@ export default function AutoDigitizeDialog({
             {step > 0 && (
               <button
                 onClick={goBack}
-                className="rounded-sm border-2 border-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-ink hover:bg-butter-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                className="min-h-11 rounded-sm border-2 border-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-ink hover:bg-butter-200 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               >
                 Back
               </button>
@@ -1365,17 +1386,17 @@ export default function AutoDigitizeDialog({
             {step < lastStep ? (
               <button
                 onClick={goNext}
-                disabled={!result || updating}
-                className="rounded-sm border-2 border-ink bg-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-cream shadow-press-sm transition-transform hover:bg-ink-deep active:translate-y-[2px] active:shadow-none disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                disabled={!result || updating || settling}
+                className="min-h-11 rounded-sm border-2 border-ink bg-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-cream shadow-press-sm transition-transform hover:bg-ink-deep active:translate-y-[2px] active:shadow-none disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               >
                 Next
               </button>
             ) : (
               <button
                 onClick={requestApply}
-                disabled={keptObjects.length === 0 || updating || applying}
+                disabled={keptObjects.length === 0 || updating || applying || settling}
                 aria-busy={applying}
-                className="rounded-sm border-2 border-ink bg-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-cream shadow-press-sm transition-transform hover:bg-ink-deep active:translate-y-[2px] active:shadow-none disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
+                className="min-h-11 rounded-sm border-2 border-ink bg-ink px-4 py-2 font-label text-xs font-semibold uppercase tracking-wide text-cream shadow-press-sm transition-transform hover:bg-ink-deep active:translate-y-[2px] active:shadow-none disabled:opacity-50 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ink"
               >
                 {applying ? "Adding…" : "Add artwork"}
               </button>

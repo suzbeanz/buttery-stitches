@@ -323,6 +323,26 @@ describe("detectTextClusters — stacked lines and exact frames", () => {
     expect(got).toHaveLength(2);
     for (const c of got) expect(Math.abs(c.angleDeg + 25)).toBeLessThan(2);
   });
+  it("a word's capital belongs to its text area", () => {
+    // "Maisie" offered only "aisie"; the retype then sewed a second word beside the M.
+    for (const w of ["Maisie", "Oliver", "Thomas", "Bruno"]) {
+      const l = setLine(w, 18, 50);
+      const got = detectTextClusters([asFill(l)]);
+      expect(got, w).toHaveLength(1);
+      const b = box(l), xs = got[0].quad.map((p) => p.x);
+      expect(Math.min(...xs), w).toBeCloseTo(b.minX, 0);
+      expect(Math.max(...xs), w).toBeCloseTo(b.maxX, 0);
+      expect(got[0].letterHeightMm! / 18, w).toBeGreaterThan(0.9);
+    }
+  });
+  it("leaves a taller mark beside a word out of its text area", () => {
+    const l = setLine("sewn", 18, 50);
+    const b = box(l);
+    const mark = [{ x: b.minX - 21, y: b.maxY - 19 }, { x: b.minX - 2, y: b.maxY - 19 }, { x: b.minX - 2, y: b.maxY }, { x: b.minX - 21, y: b.maxY }];
+    const got = detectTextClusters([asFill([...l, mark])]);
+    expect(got).toHaveLength(1);
+    expect(Math.min(...got[0].quad.map((p) => p.x))).toBeCloseTo(b.minX, 0);
+  });
   it("keeps side-by-side columns apart", () => {
     const at = (t: string, x: number, y: number) => setLine(t, 6, y).map((r) => r.map((p) => ({ x: p.x + x, y: p.y })));
     expect(detectTextClusters([asFill([...at("EAST", -22, 40), ...at("WEST", 22, 40), ...at("SALT", -22, 49), ...at("SAND", 22, 49)])])).toHaveLength(4);

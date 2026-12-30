@@ -420,6 +420,13 @@ const LEVEL_MIN_SHARE = 0.5;
 const WIDE_HEIGHT_TOL = 0.15;
 /** …and leaves at least a quarter of its box empty. */
 const WIDE_MAX_FILL = 0.75;
+/** A capital or an "l" beside x-height letters stands up to this much taller… */
+const CAPITAL_MAX_RATIO = 1.9;
+/** …at letter spacing (share of the line's height), not word spacing: an icon
+ *  next to a word keeps its distance… */
+const CAPITAL_MAX_GAP = 0.3;
+/** …and a word has only a couple of them at either end. More is another word. */
+const CAPITAL_MAX_COUNT = 3;
 /** A line's own slope may differ from the block's by about 10°. */
 const LINE_MAX_SKEW_SIN = 0.17;
 /** Letters vary in area; bricks, scales and beads repeat one shape (coefficient
@@ -717,6 +724,49 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
     const mid = (lo + hi) / 2 - at;
     return { ...line, cx: line.cx + mid * ux, cy: line.cy + mid * uy, lengthMm: hi - lo, ids: [...ids] };
   };
+  // THE CAPITAL of a word is much taller than the rest, so the size family
+  // leaves it out: "Maisie" offered only "aisie", and retyping it sewed the
+  // traced "M" beside a new "aisie". Take in taller letters that stand on the
+  // same baseline at letter spacing.
+  const joinCapitals = <T extends Cluster & { glyphCount: number; letterHeightMm: number }>(line: T): T => {
+    const ux = Math.cos(line.angleRad), uy = Math.sin(line.angleRad);
+    const at = line.cx * ux + line.cy * uy, across = line.cy * ux - line.cx * uy;
+    let lo = at - line.lengthMm / 2, hi = at + line.lengthMm / 2;
+    let top = across - line.heightMm / 2;
+    const feet = across + line.heightMm / 2;
+    const tol = WIDE_HEIGHT_TOL * line.heightMm;
+    const taller = pieces.filter((w) => {
+      if (w.colorId !== line.colorId) return false;
+      const [c0, c1] = extent(w, -uy, ux);
+      const [a0, a1] = extent(w, ux, uy);
+      const h = c1 - c0;
+      // (a solid block as wide as it is tall is a mark, not a letter)
+      const solid = 2 * Math.abs(polygonArea(w.outer)) - w.area >= WIDE_MAX_FILL * (a1 - a0) * h && a1 - a0 > 0.6 * h;
+      return Math.abs(c1 - feet) <= tol && c0 < top - tol && h <= CAPITAL_MAX_RATIO * line.heightMm && !solid;
+    });
+    const ids = new Set(line.ids);
+    let count = 0;
+    let tallest = line.letterHeightMm;
+    for (let grew = true; grew; ) {
+      grew = false;
+      for (const w of taller) {
+        const [a0, a1] = extent(w, ux, uy);
+        const reach = CAPITAL_MAX_GAP * line.heightMm;
+        if (a0 > hi + reach || a1 < lo - reach || (a0 >= lo - 1e-6 && a1 <= hi + 1e-6)) continue;
+        const [c0, c1] = extent(w, -uy, ux);
+        lo = Math.min(lo, a0);
+        hi = Math.max(hi, a1);
+        top = Math.min(top, c0);
+        tallest = Math.max(tallest, c1 - c0);
+        ids.add(w.objectId);
+        count++;
+        grew = true;
+      }
+    }
+    if (count === 0 || count > CAPITAL_MAX_COUNT) return line;
+    const a = (lo + hi) / 2, c = (top + feet) / 2;
+    return { ...line, cx: a * ux - c * uy, cy: a * uy + c * ux, lengthMm: hi - lo, heightMm: feet - top, letterHeightMm: tallest, glyphCount: line.glyphCount + count, ids: [...ids] };
+  };
   /** The line's frame. Lettering in artwork is level far more often than not,
    *  and the letters' centres are a poor judge of slope: the tails on one side
    *  of "happy" tilt it 5°, and it was re-typed crooked. When most letters
@@ -758,7 +808,8 @@ export function detectTextClusters(objects: EmbObject[], minHeightMm = DEFAULT_M
     }
     if (frame.heightMm >= minHeightMm && wordLike(g, frame)) {
       const ux = Math.cos(frame.angleRad), uy = Math.sin(frame.angleRad);
-      return { ...joinTouching(centred(g, frame)), glyphCount: g.length, letterHeightMm: letterSize(g.map((i) => cands[i]), (q) => q.y * ux - q.x * uy), arc: undefined as TextArc | undefined, clearMarginMm: undefined as number | undefined };
+      const line = { ...joinTouching(centred(g, frame)), glyphCount: g.length, letterHeightMm: letterSize(g.map((i) => cands[i]), (q) => q.y * ux - q.x * uy) };
+      return { ...joinCapitals(line), arc: undefined as TextArc | undefined, clearMarginMm: undefined as number | undefined };
     }
     return null;
   };

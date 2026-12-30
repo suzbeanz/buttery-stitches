@@ -511,6 +511,58 @@ describe("AutoDigitizeDialog (wizard)", () => {
     }
   });
 
+  it("keeps typed words when a colour or detail change re-traces the picture", async () => {
+    let trace = 0;
+    vi.mocked(imageDataToObjects).mockImplementation(() => {
+      trace++; // every trace has fresh ids and slightly different outlines
+      const d = trace * 0.05;
+      return {
+        colors: [{ id: `c${trace}`, rgb: [20, 20, 20], name: "Black" }],
+        objects: Array.from({ length: 6 }, (_, i) => ({
+          id: `t${trace}g${i}`, name: "g", type: "fill" as const, colorId: `c${trace}`, params: {}, visible: true,
+          paths: [[{ x: 10 + i * 4.5, y: d }, { x: 13 + i * 4.5, y: d }, { x: 13 + i * 4.5, y: 4 }, { x: 10 + i * 4.5, y: 4 }]],
+        })),
+      };
+    });
+    renderDialog();
+    await toColors("6");
+    clickNext();
+    fireEvent.change(await screen.findByPlaceholderText(/Text area 1/), { target: { value: "HELLO" } });
+    await waitFor(() => expect(previewCount()).toBe("1"));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    fireEvent.click(screen.getByRole("button", { name: "Back" }));
+    const before = trace;
+    fireEvent.click(screen.getByRole("button", { name: "Detailed" }));
+    await waitFor(() => expect(trace).toBeGreaterThan(before), { timeout: 2000 });
+    await waitForTrace("1"); // still one lettering object, not six traced ones
+    clickNext();
+    clickNext();
+    expect(((await screen.findByPlaceholderText(/Text area 1/)) as HTMLInputElement).value).toBe("HELLO");
+  });
+
+  it("a tap outside the wizard does not throw the work away", async () => {
+    const onClose = vi.fn();
+    render(<AutoDigitizeDialog file={new File([new Uint8Array([1])], "logo.png", { type: "image/png" })} hoop={HOOP} onApply={vi.fn()} onClose={onClose} />);
+    await waitForTrace();
+    const scrim = screen.getByRole("dialog").parentElement!;
+    fireEvent.mouseDown(scrim);
+    fireEvent.click(scrim);
+    expect(onClose).not.toHaveBeenCalled();
+    fireEvent.click(screen.getByRole("button", { name: "Cancel" }));
+    expect(onClose).toHaveBeenCalledTimes(1);
+  });
+
+  it("a double tap on Next moves one step and adds nothing", async () => {
+    const onApply = renderDialog();
+    await waitForTrace();
+    fireEvent.click(screen.getByRole("button", { name: "Next" }), { detail: 1 });
+    expect(wizardStep()).toBe("1");
+    fireEvent.click(screen.getByRole("button", { name: /Add artwork/ }), { detail: 2 });
+    await new Promise((r) => setTimeout(r, 100));
+    expect(onApply).not.toHaveBeenCalled();
+    await addArtwork(onApply); // a moment later the button works
+  });
+
   it("applies only the kept colors", async () => {
     const onApply = renderDialog();
     await toColors();
