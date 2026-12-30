@@ -88,4 +88,26 @@ describe("contourFill", () => {
     const b = contourFill([circle(30, 30, 18)], { density: 2 });
     expect(a).toEqual(b);
   });
+
+  it("runs evenly spaced rows round a band, edge to edge, with no gap in the middle", () => {
+    // A wall that is NOT a whole number of rows wide used to leave a bare line
+    // along its centre, and rows wandered by a thread's width.
+    for (const wall of [5.8, 6, 6.1, 6.27]) {
+      const runs = contourFill([circle(50, 50, 41, 180), circle(50, 50, 41 - wall, 180)], { density: 0.32 });
+      const radii = runs.map((run) => run.map((p) => Math.hypot(p.x - 50, p.y - 50)));
+      for (const r of radii) expect(Math.max(...r) - Math.min(...r)).toBeLessThan(0.05);
+      const rows = radii.map((r) => r[0]);
+      for (let i = 1; i < rows.length; i++) {
+        const gap = Math.abs(rows[i] - rows[i - 1]);
+        expect(gap).toBeGreaterThan(0.2);
+        expect(gap).toBeLessThan(0.32);
+      }
+    }
+  });
+
+  it("never sews outside the outline", () => {
+    const rings = [circle(50, 50, 41, 24), circle(50, 50, 30, 24)];
+    for (const run of contourFill(rings, { density: 0.32 }))
+      for (const p of run) expect(Math.hypot(p.x - 50, p.y - 50)).toBeLessThan(41.01);
+  });
 });

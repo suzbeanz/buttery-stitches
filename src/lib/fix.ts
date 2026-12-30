@@ -1,6 +1,9 @@
 import type { EmbObject, Path, Project } from "../types/project";
 import { classifyRegion, isBroadlyThick, isSmallRoundFill } from "./engine/classify";
 
+import { splitFillRegions } from "./engine/fill";
+import { contourFill } from "./engine/contour";
+import { sparseShare } from "./engine/sparse";
 import { knockdown, seamTrap } from "./boolean";
 import { STACK_MAX_FEATURE_MM2 } from "./trace/stack";
 import { polygonArea, polygonPerimeter } from "./trace/classify";
@@ -199,6 +202,28 @@ export function buriedPairs(objects: EmbObject[]): { buried: number; cover: numb
 }
 
 /**
+ * Pieces the colour grouping would slide UNDER something they were drawn on top
+ * of. {@link buriedPairs} judges an object by its total area, so a gear's six
+ * small bolt holes vanished under the gear when they shared an object with one
+ * big uncovered piece. Here every separate piece counts.
+ */
+function newlyCoveredPieces(objects: EmbObject[], drawn: EmbObject[]): { buried: number; cover: number }[] {
+  if (objects.length > KNOCKDOWN_MAX_OBJECTS) return [];
+  const drawnAt = new Map(drawn.map((o, i) => [o.id, i]));
+  const out: { buried: number; cover: number }[] = [];
+  objects.forEach((f, cover) => {
+    if (f.type !== "fill" || f.visible === false) return;
+    for (let buried = 0; buried < cover; buried++) {
+      const b = objects[buried];
+      if (b.visible === false || drawnAt.get(b.id)! < drawnAt.get(f.id)!) continue;
+      const pieces = b.type === "fill" ? splitFillRegions(b.paths) : b.paths.map((r) => [r]);
+      if (pieces.some((paths) => coveredFraction({ ...b, paths }, f) >= BURY_COVERAGE)) out.push({ buried, cover });
+    }
+  });
+  return out;
+}
+
+/**
  * Re-schedule so no detail sews before a fill that covers it. Colour grouping
  * alone can create burial: an early background object of some colour drags that
  * colour's LETTERING to the front too, and the field the letters sit on then
@@ -206,8 +231,8 @@ export function buriedPairs(objects: EmbObject[]): { buried: number; cover: numb
  * each covered detail back until every fill covering it has sewn (splitting the
  * colour block when needed), keeping the incoming order otherwise.
  */
-function unburyCovered(objects: EmbObject[]): EmbObject[] {
-  const pairs = buriedPairs(objects);
+function unburyCovered(objects: EmbObject[], drawn: EmbObject[]): EmbObject[] {
+  const pairs = [...buriedPairs(objects), ...newlyCoveredPieces(objects, drawn)];
   if (pairs.length === 0) return objects;
   const covers = new Map<number, Set<number>>();
   for (const p of pairs) {
@@ -291,9 +316,16 @@ function broadFillStyle(rings: EmbObject["paths"]): "contour" | undefined {
   // flat one-grain tatami. Solid shapes are left UNSET so the engine's gated
   // auto fill (tatami / turning / satin, each self-validating on coverage)
   // makes the call.
-  if (isThinBand(usable, outer)) return "contour"; // a frame / ring band
+  // …and only when those rows really cover it: on a body with a belly cut out,
+  // walls of changing width leave slivers bare where the rows meet.
+  if (isThinBand(usable, outer) && sparseShare(usable, contourFill(usable, { density: 0.32 })) <= CONTOUR_MAX_SPARSE) return "contour"; // a frame / ring band
   return undefined;
 }
+
+/** Rows round an even ring or square frame leave at most ~0.1% bare; round an
+ *  uneven wall 0.3% and up, all of it in slivers along the middle where the eye
+ *  finds them. */
+const CONTOUR_MAX_SPARSE = 0.002;
 
 /** Below this equivalent diameter (mm) a round shape fills solid (tatami), not
  *  contour — too few rings to read as concentric instead of a spiral scribble. */
@@ -515,7 +547,7 @@ export function fixStitchesWithReport(project: Project): { project: Project; rep
   // order) put lettering before the field it sits on, the field stitches right
   // over it and it vanishes from the sew-out. Hold covered details back until
   // their covering fill has sewn — correctness beats one fewer thread change.
-  const ordered = unburyCovered(grouped);
+  const ordered = unburyCovered(grouped, kept);
   const reordered = ordered.length !== fixed.length || ordered.some((o, i) => o.id !== kept[i].id);
 
   const trapped = knockdownPass(ordered);

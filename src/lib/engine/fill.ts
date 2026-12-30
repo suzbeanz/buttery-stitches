@@ -90,6 +90,21 @@ function bboxOverlap(a: BBox, b: BBox): boolean {
   return a.minX <= b.maxX && b.minX <= a.maxX && a.minY <= b.maxY && b.minY <= a.maxY;
 }
 
+/** Whether two outlines cross or come within `mm` of each other. */
+function ringsTouch(a: Path, b: Path, mm: number): boolean {
+  const close = (from: Path, to: Path): boolean =>
+    from.some((p) => {
+      for (let i = 0, j = to.length - 1; i < to.length; j = i++) {
+        const dx = to[i].x - to[j].x;
+        const dy = to[i].y - to[j].y;
+        const t = Math.max(0, Math.min(1, ((p.x - to[j].x) * dx + (p.y - to[j].y) * dy) / (dx * dx + dy * dy || 1e-9)));
+        if (Math.hypot(to[j].x + t * dx - p.x, to[j].y + t * dy - p.y) <= mm) return true;
+      }
+      return false;
+    });
+  return close(a, b) || close(b, a) || ringsOverlap([a, b]);
+}
+
 /** Whether `outer` contains `inner` — sampled, so partial overlap (touching
  *  script letters) is NOT mistaken for containment (which only true counters are). */
 function ringContains(outer: Path, inner: Path): boolean {
@@ -142,8 +157,12 @@ export function orientByDepth(rings: Path[]): Path[] {
  * connected blob, e.g. touching script letters); disjoint blobs are separate
  * regions so the assembler can jump between them. Counters attach to the
  * smallest outer that contains them.
+ *
+ * With `touchMm`, only outers that really come that close are one region.
+ * Overlapping boxes alone made two slanted bars one "blob", and its rows sewed
+ * back and forth across the open ground between them.
  */
-export function splitFillRegions(rings: Path[]): Path[][] {
+export function splitFillRegions(rings: Path[], touchMm?: number): Path[][] {
   const usable = rings.filter((r) => r.length >= 3);
   if (usable.length === 0) return [];
 
@@ -163,7 +182,8 @@ export function splitFillRegions(rings: Path[]): Path[][] {
   const outers = usable.map((_, i) => i).filter((i) => d[i] % 2 === 0);
   for (let a = 0; a < outers.length; a++) {
     for (let b = a + 1; b < outers.length; b++) {
-      if (bboxOverlap(bb[outers[a]], bb[outers[b]])) parent[find(outers[a])] = find(outers[b]);
+      if (!bboxOverlap(bb[outers[a]], bb[outers[b]]) || find(outers[a]) === find(outers[b])) continue;
+      if (touchMm === undefined || ringsTouch(usable[outers[a]], usable[outers[b]], touchMm)) parent[find(outers[a])] = find(outers[b]);
     }
   }
 

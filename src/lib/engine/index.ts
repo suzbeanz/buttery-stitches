@@ -22,6 +22,7 @@ import { polygonArea } from "../trace/classify";
 import { weldNonzero, ringsOverlap } from "../boolean";
 import { columnUnderlay, fillUnderlayRuns, satinUnderlay, laydownRuns, LAYDOWN_MIN_AREA_MM2 } from "./underlay";
 import { routeInkPieces, partitionInkComponents, type InkPiece } from "./inkroute";
+import { MAX_SPARSE_SHARE, sparseShare } from "./sparse";
 import { bareLength, orderStrokes, walkInk } from "./letterroute";
 import { dropShortStitches, resampleByCount, splitLongTravels } from "./resample";
 
@@ -97,6 +98,10 @@ const EXPOSED_TRAVEL_MAX = 4;
  *  be 3mm, but between letters that is a bar of thread joining them up; under a
  *  millimetre the satin's own spread closes over it. */
 const LETTER_BRIDGE_MAX_MM = 1;
+/** Outlines this close (mm) are one shape: thread closes the gap. */
+const SHAPES_TOUCH_MM = 0.3;
+/** Longest thread (mm) left lying in the open between two separate SHAPES. */
+const SHAPE_BRIDGE_MAX_MM = 1.5;
 /** Longest gap (mm) bridged with a travel WITHIN one connected fill region (its
  *  own serpentine/spans), so a concave shape connects instead of trimming each
  *  row. Between separate regions, only a hidden or short gap travels. */
@@ -1414,7 +1419,7 @@ export function generateObjectRuns(
   const weldedPaths = object.text && ringsOverlap(object.paths)
     ? weldNonzero(object.paths, 0.12)
     : object.paths;
-  const tracedRegions = splitFillRegions(weldedPaths);
+  const tracedRegions = splitFillRegions(weldedPaths, p.lineArt ? undefined : SHAPES_TOUCH_MM);
   // Sew the regions in travel-minimising order (auto-branching) rather than trace
   // order, so a scattered fill doesn't strand far regions and rack up jumps.
   const regionOrder = orderByTravel(tracedRegions.map(regionAnchor));
@@ -1820,6 +1825,10 @@ export function generateObjectRuns(
       // color-underlap pass — can fool a fill's own self-validation) falls back
       // to the concavity-aware tatami, which always covers.
       if (turned && satinCoverage(region, turned) < MIN_TURNED_COVERAGE) turned = null;
+      // That gate forgives a gap as wide as a thread; rows fanning round a
+      // corner open exactly such gaps, wedge after wedge. A direction WE chose
+      // must cover like flat rows do (one the user drew is theirs to keep).
+      if (turned && !multiAngle && !userFlow && !furStyle && !furMedium && sparseShare(region, turned) > MAX_SPARSE_SHARE) turned = null;
       tops = turned ?? tatamiConcaveRuns(region, fillOpts);
       // A turned/field/flow fill can leave a POINTED TIP bare: where the shape
       // narrows below the row spacing (a pennant's point, a leaf's tip), the last
@@ -2959,9 +2968,15 @@ export function generateDesign(
       // letters or separate shapes) is trimmed; color changes always trim.
       const regionKey = `${object.id}#${d.region}`;
       const sameRegion = regionKey === prevRegionKey;
+      // A hop over open ground: thread would lie across whatever is there —
+      // fabric, or another colour — unless this colour covers the way. Within
+      // one shape (ear tip to ear tip) it walks round inside; else it is cut.
+      const barePass = !colorChanged && object.type === "fill" && !object.params.lineArt && gap > SHAPE_BRIDGE_MAX_MM &&
+        !coveredBetween(prevPoint, start, col, drawOrder.get(object.id) ?? di);
       const intraTravel =
         !colorChanged &&
         sameRegion &&
+        !barePass &&
         !d.noBareTravel &&
         gap > jumpThreshold &&
         gap <= INTRA_REGION_TRAVEL;
@@ -2976,14 +2991,16 @@ export function generateDesign(
         gap <= MAX_COVERED_TRAVEL &&
         coveredBetween(prevPoint, start, col, drawOrder.get(object.id) ?? di);
       const shortTravel =
-        !colorChanged && !d.noBareTravel && !d.trimGaps && gap > maxHop && gap <= exposedMax;
+        !colorChanged && !barePass && !d.noBareTravel && !d.trimGaps && gap > maxHop && gap <= exposedMax;
       // Inside a letter the checks below are too coarse: a hop under
       // jumpThreshold is sewn unseen, and the on-ink slack is as wide as the
       // opening near the point of an M. Walk along the strokes instead.
       const letterWalk =
         !colorChanged && sameRegion && d.ink && bareLength(prevPoint, start, d.ink) > 0
           ? walkInk(prevPoint, start, d.ink)
-          : null;
+          : barePass && sameRegion && !d.trimGaps
+            ? walkInk(prevPoint, start, object.paths)
+            : null;
       // Direct (straight) travel when the move is already safe to stitch.
       let travelPath: Point[] | null =
         letterWalk ?? (intraTravel || hiddenTravel || shortTravel ? [prevPoint, start] : null);
@@ -3016,7 +3033,7 @@ export function generateDesign(
         for (const pt of travel.slice(1, -1)) {
           out.push({ x: pt.x, y: pt.y, colorId: col, objectId: object.id, travel: true });
         }
-      } else if (colorChanged || gap > maxHop) {
+      } else if (colorChanged || gap > maxHop || barePass) {
         // Exposed long move or a color change → cut the thread (clean finish).
         trimmed = true;
         // A trim ends the previous thread run — tie it off by retracing back

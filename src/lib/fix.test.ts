@@ -340,6 +340,38 @@ describe("burial: a detail must never sew before the fill that covers it", () =>
   });
 });
 
+describe("Clean up never slides a piece under what it was drawn on", () => {
+  const disc = (x: number, y: number, r: number): Path =>
+    Array.from({ length: 36 }, (_, i) => ({ x: x + r * Math.cos((i * Math.PI) / 18), y: y + r * Math.sin((i * Math.PI) / 18) }));
+
+  it("keeps a gear's bolt holes on top although they share an object with a big uncovered piece", () => {
+    const field = makeObjectFromPaths("fill", [broadFill.map((p) => ({ x: p.x * 2, y: p.y * 2 }))], "dark");
+    const gear = makeObjectFromPaths("fill", [disc(40, 40, 25), disc(40, 40, 9)], "white");
+    // Most of this object's area is the hub, which sits in the gear's opening.
+    const holes = makeObjectFromPaths("fill", [disc(40, 40, 9), disc(40, 58, 1.5), disc(58, 40, 1.5), disc(22, 40, 1.5)], "dark");
+    const out = fixStitches({ ...createEmptyProject(), objects: [field, gear, holes] }).objects.map((o) => o.id);
+    expect(out.indexOf(holes.id)).toBeGreaterThan(out.indexOf(gear.id));
+  });
+
+  it("still groups colours when nothing would be covered", () => {
+    const a = makeObjectFromPaths("fill", [disc(20, 20, 8)], "dark");
+    const b = makeObjectFromPaths("fill", [disc(50, 20, 8)], "white");
+    const c = makeObjectFromPaths("fill", [disc(80, 20, 8)], "dark");
+    const out = fixStitches({ ...createEmptyProject(), objects: [a, b, c] }).objects.map((o) => o.colorId);
+    expect(out).toEqual(["dark", "dark", "white"]);
+  });
+});
+
+describe("Clean up picks contour rows only where they cover", () => {
+  const ring = (r: number, dx = 0): Path =>
+    Array.from({ length: 90 }, (_, i) => ({ x: 50 + dx + r * Math.cos((i * Math.PI) / 45), y: 50 + r * Math.sin((i * Math.PI) / 45) }));
+
+  it("an even badge ring gets them, a lopsided one does not", () => {
+    expect(fixObjectStitches(makeObjectFromPaths("fill", [ring(41), ring(35)], "c")).params.fillStyle).toBe("contour");
+    expect(fixObjectStitches(makeObjectFromPaths("fill", [ring(41), ring(34, 3.5)], "c")).params.fillStyle).not.toBe("contour");
+  });
+});
+
 describe("sliver dissolution: sub-thread rings never reach the machine", () => {
   it("drops an object that is nothing but a 0.3mm-wide crescent", () => {
     const sliver: Path = [

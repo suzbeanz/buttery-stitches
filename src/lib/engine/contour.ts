@@ -2,6 +2,7 @@ import type { Path, Point } from "../../types/project";
 import { orientByDepth, MIN_FILL_DENSITY } from "./fill";
 import { rasterize, distanceTransform, type Grid } from "./medial";
 import { resampleByDistance } from "./resample";
+import { pointInRings } from "../geometry";
 
 /**
  * Contour ("echo") fill: instead of straight parallel rows, lay rings that ECHO
@@ -117,6 +118,100 @@ function chainSegments(segs: [Point, Point][], q: number): Path[] {
   return out;
 }
 
+/** Nearest point on the outline(s) to `p`, and how far it is. */
+function nearestOn(p: Point, rings: Path[]): { q: Point; d: number } {
+  let best = Infinity;
+  let q = p;
+  for (const r of rings) {
+    for (let i = 0, j = r.length - 1; i < r.length; j = i++) {
+      const dx = r[i].x - r[j].x;
+      const dy = r[i].y - r[j].y;
+      const t = Math.max(0, Math.min(1, ((p.x - r[j].x) * dx + (p.y - r[j].y) * dy) / (dx * dx + dy * dy || 1e-9)));
+      const x = r[j].x + t * dx;
+      const y = r[j].y + t * dy;
+      const d = (p.x - x) ** 2 + (p.y - y) ** 2;
+      if (d < best) {
+        best = d;
+        q = { x, y };
+      }
+    }
+  }
+  return { q, d: Math.sqrt(best) };
+}
+
+/** The point moved to EXACTLY `level` inside the nearest edge. The grid places a
+ *  ring only to within a cell or two — a thread's width — so neighbouring rings
+ *  wandered apart and fabric showed between the rows. */
+function atDepth(p: Point, level: number, rings: Path[], cellMm: number): Point {
+  const { q, d } = nearestOn(p, rings);
+  const inside = pointInRings(p, rings);
+  if (d < 1e-6 || Math.abs(level - (inside ? d : -d)) > 2 * cellMm) return p;
+  const k = (inside ? level : -level) / d;
+  return { x: q.x + (p.x - q.x) * k, y: q.y + (p.y - q.y) * k };
+}
+
+/** A band's walls may differ this much in width and still take a fixed number
+ *  of rows; past it the rows crowd at the narrow side. */
+const BAND_MAX_WIDTH_RATIO = 1.35;
+
+/**
+ * Rows for a plain BAND (one outline, one hole): the same number of rows all the
+ * way round, evenly shared across the wall. Rows marching in from both edges
+ * meet in the middle only where the wall is exactly a whole number of rows wide;
+ * everywhere else they left a sliver of bare fabric along the centre.
+ * Null when the shape isn't such a band.
+ */
+function bandLoops(
+  rings: Path[],
+  grid: Grid,
+  edgeMm: number,
+  stepMm: number,
+  ptAt: (gx: number, gy: number) => Point,
+): Path[] | null {
+  if (rings.length !== 2) return null;
+  const { w, h, cells } = grid;
+  const [outer, hole] = rings;
+  const near = (x: number, y: number): boolean => {
+    for (let dy = -1; dy <= 1; dy++)
+      for (let dx = -1; dx <= 1; dx++) {
+        const X = x + dx, Y = y + dy;
+        if (X >= 0 && Y >= 0 && X < w && Y < h && cells[Y * w + X]) return true;
+      }
+    return false;
+  };
+  // How far across the wall each cell lies: 0 on the first row, 1 on the last.
+  const across = new Float32Array(w * h).fill(-1);
+  const widths: number[] = [];
+  for (let y = 0; y < h; y++)
+    for (let x = 0; x < w; x++) {
+      const p = ptAt(x, y);
+      if (!near(x, y)) {
+        if (pointInRings(p, [hole])) across[y * w + x] = 2;
+        continue;
+      }
+      const dOut = nearestOn(p, [outer]).d * (pointInRings(p, [outer]) ? 1 : -1);
+      const dIn = nearestOn(p, [hole]).d * (pointInRings(p, [hole]) ? -1 : 1);
+      const wall = dOut + dIn;
+      if (cells[y * w + x]) widths.push(wall);
+      across[y * w + x] = (dOut - edgeMm) / Math.max(1e-3, wall - 2 * edgeMm);
+    }
+  if (widths.length === 0) return null;
+  widths.sort((a, b) => a - b);
+  const narrow = widths[Math.floor(widths.length * 0.02)];
+  const wide = widths[Math.floor(widths.length * 0.98)];
+  if (narrow < 4 * stepMm || wide > narrow * BAND_MAX_WIDTH_RATIO) return null;
+  const gaps = Math.ceil((wide - 2 * edgeMm) / stepMm);
+  const out: Path[] = [];
+  for (let i = 0; i <= gaps; i++) {
+    const row = isoContours((gx, gy) => across[gy * w + gx], w, h, i / gaps, ptAt);
+    const whole = row.reduce((a, b) => (b.length > a.length ? b : a), row[0] ?? []);
+    // (a grid speck of a few points is noise; a second real piece means the row broke)
+    if (whole.length < 8 || row.some((r) => r !== whole && r.length > whole.length * 0.05)) return null;
+    out.push(whole);
+  }
+  return out;
+}
+
 /**
  * Build echo-fill rings for a region. Returns one penetration run per ring,
  * outermost first; `[]` if the shape is too thin to hold even one ring (the
@@ -169,9 +264,17 @@ export function contourFill(rings: Path[], opts: ContourOptions): Path[] {
     return s;
   };
   const loops: { level: number; pts: Point[] }[] = [];
-  for (let level = density * 0.6; level < maxMm; level += density * CONTOUR_STEP_FRAC) {
+  // Rings come in from both sides of a band and must also meet in the MIDDLE one
+  // step apart: spread the levels so the last one sits half a step short of it.
+  const first = density * 0.6;
+  const band = bandLoops(oriented, grid, first, density * CONTOUR_STEP_FRAC, ptAt);
+  band?.forEach((pts, level) => loops.push({ level, pts }));
+  const reach = maxMm - (density * CONTOUR_STEP_FRAC) / 2 - first;
+  const step = reach > 0 ? reach / Math.ceil(reach / (density * CONTOUR_STEP_FRAC)) : density * CONTOUR_STEP_FRAC;
+  for (let level = first; !band && level < maxMm - 1e-6; level += step) {
     for (const loop of isoContours(fieldMm, w, h, level, ptAt)) {
-      if (loop.length >= 3 && perim(loop) >= minPerim) loops.push({ level, pts: loop });
+      if (loop.length < 3 || perim(loop) < minPerim) continue;
+      loops.push({ level, pts: loop.map((q) => atDepth(q, level, oriented, cellMm!)) });
     }
   }
   if (loops.length === 0) return [];
@@ -207,6 +310,8 @@ export function contourFill(rings: Path[], opts: ContourOptions): Path[] {
       curIdx = i;
     }
   }
+
+  if (band) curIdx = 0; // rows are already in order, edge to edge
 
   let cursor: Point | null = null;
   for (let n = 0; n < loops.length; n++) {
