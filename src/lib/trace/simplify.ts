@@ -331,15 +331,23 @@ export function refineTracedRing(ring: Path, tolMm: number): Path {
     // never Catmull-Rom across an interior vertex that itself turns sharply —
     // that is a corner the arm suppression missed (two corners of a thin bar's
     // end inside one arm), and smoothing through it bows the edges around it.
-    const sharpInterior = dp.some((p, i) => {
-      if (i === 0 || i === dp.length - 1) return false;
+    // Only the runs BETWEEN such vertices are smoothed: giving up on the whole
+    // stretch left one side of a round-ended stroke in coarse facets.
+    const isSharp = (i: number): boolean => {
+      const p = dp[i];
       const a = dp[i - 1];
       const b = dp[i + 1];
       const l = (Math.hypot(a.x - p.x, a.y - p.y) * Math.hypot(b.x - p.x, b.y - p.y)) || 1e-9;
       const dot = Math.max(-1, Math.min(1, ((a.x - p.x) * (b.x - p.x) + (a.y - p.y) * (b.y - p.y)) / l));
       return 180 - (Math.acos(dot) * 180) / Math.PI >= 55;
-    });
-    const sm = dp.length >= 3 && !sharpInterior ? smoothPath(dp, { maxSegmentMm: 0.6 }) : dp;
+    };
+    const sm: Path = [dp[0]];
+    for (let from = 0, i = 1; i < dp.length; i++) {
+      if (i < dp.length - 1 && !isSharp(i)) continue;
+      const run = dp.slice(from, i + 1);
+      sm.push(...(run.length >= 3 ? smoothPath(run, { maxSegmentMm: 0.6 }) : run).slice(1));
+      from = i;
+    }
     for (let i = 0; i < sm.length - 1; i++) out.push(sm[i]);
   }
   return out.length >= 3 ? out : pts;

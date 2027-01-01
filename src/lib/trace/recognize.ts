@@ -169,6 +169,9 @@ const WORST_DEV_TOL_MUL = 2;
 
 /** Shape-snap tolerance relative to the shape's size (see snapTolMm). */
 const SNAP_REL_TOL = 0.04;
+/** …and relative to its mean WIDTH (2·area/perimeter: half a circle's diameter,
+ *  nearly the full thickness of a long bar), so length buys no extra slack. */
+const SNAP_WIDTH_TOL = 0.15;
 
 /**
  * Tolerance (mm) for snapping a traced ring to a primitive: `capMm` for big
@@ -176,6 +179,8 @@ const SNAP_REL_TOL = 0.04;
  * 20% of a 5mm letter — a D's outline fit an ellipse within it, so "GOODS"
  * traced as "GOOOS" and a B's outer became an O. A 40mm circle still snaps at
  * the full 1mm; a 10mm one at 0.4mm (traced circles sit well inside that).
+ * A LONG shape is held to its thickness instead: a 50mm saucer only 5mm tall
+ * got the full 1mm, and its curved ends were squared off into a rectangle.
  */
 export function snapTolMm(ring: Path, capMm = 1.0): number {
   let minX = Infinity, minY = Infinity, maxX = -Infinity, maxY = -Infinity;
@@ -185,7 +190,9 @@ export function snapTolMm(ring: Path, capMm = 1.0): number {
     if (p.x > maxX) maxX = p.x;
     if (p.y > maxY) maxY = p.y;
   }
-  return Math.min(capMm, SNAP_REL_TOL * Math.max(maxX - minX, maxY - minY));
+  const perim = polygonPerimeter(ring);
+  const meanWidth = perim > 0 ? (2 * Math.abs(polygonArea(ring))) / perim : 0;
+  return Math.min(capMm, SNAP_REL_TOL * Math.max(maxX - minX, maxY - minY), SNAP_WIDTH_TOL * meanWidth);
 }
 
 /**

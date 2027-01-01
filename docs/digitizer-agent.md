@@ -64,15 +64,16 @@ npm run bench:art                     # text lines found must not drop, false mu
 
 ## Open, worst first
 
-1. **Line art mode redraws shapes.** `pro-lineart.svg` with `MODE=line` and
-   without: the cup's handle becomes a full circle, the saucer a rectangle with
-   frayed ends, the middle steam line has a hole. `crafter-fox.jpg`: the forehead
-   stripe's colour is lost, the lines wobble, tail and whiskers tangle. (confirmed)
+1. **Cartoon line art loses parts.** `crafter-fox.jpg`: the forehead stripe's
+   colour is lost, the whiskers behind the tail tangle with it, the tail's tip
+   breaks up, the ear tips grow a stub. (confirmed; what is left of the old
+   item 1, the cup is done)
 2. **Blank page sewn in white.** Background closed in by lines is filled with
    white thread: behind the fox's tail, inside the cup and its handle. (confirmed)
 3. **Small details shrink or break.** Eye highlights in the fox are half covered,
    the star and small dots in `pro-knock.svg` lose their shape, and cheek blush
    grows a tail. (confirmed) Leaf tips break up in `pro-floral.svg`.
+   Also the heart in `pro-lineart.svg` (standard mode): one side is faceted.
 4. **Colours blend** into in-between shades in `pro-animal.svg`.
 5. **No size setting in the wizard**, and "Check" says ready although lettering
    is too small to read once sewn.
@@ -88,6 +89,17 @@ npm run bench:art                     # text lines found must not drop, false mu
 14. A 0.46 mm ring on a JPEG sews as dashes.
 15. Traced 6 mm capitals are sometimes solid blocks; small nicks in K.
 16. An avoidable black colour change in some designs.
+17. A thread cuts straight across a wavy line, from its top end to its bottom
+    (middle steam line of `pro-lineart.svg`, standard mode; looks like a hole).
+    (confirmed) Probably the same: a thin stray thread inside the left body line
+    of `pro-animal.svg`, new since 2027-01-01 (two others there went away).
+    The shape is right: it is the hop between the line's passes,
+    which should follow the line (`inkroute.ts` / the travel step in `engine/index.ts`).
+18. The white gaps inside joined script ("Willow") can be taken for a word of
+    their own. `bench:art` shows 0 false today, but only just: small changes in
+    their outline tip it. `letterCandidates` only knows gaps inside ONE letter.
+19. Clean up spoils the boat's hull in `pro-badge.svg`: both ends become empty
+    outlined corners (before Clean up the hull is right). (confirmed)
 
 Items without "(confirmed)" come from simulated users and were not checked yet.
 
@@ -99,6 +111,9 @@ Items without "(confirmed)" come from simulated users and were not checked yet.
 
 ## Done
 
+- 2027-01-01: line drawings keep their shape: a mug's handle no longer becomes a
+  circle, straight rims and boxes no longer bow or sew thin, long low shapes (a
+  saucer) are not squared off, wavy lines are smooth on both sides.
 - 2026-12-30: thread across letter openings; Clean up burying details; gaps in
   rings; bare wedges in fanned fills; thread between separate shapes; capitals
   left out of a name's text area; typed words lost on a colour change; stray and

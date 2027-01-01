@@ -30,6 +30,8 @@ const REGULARIZE_SNAP_DEV_MAX_MM = 1.2;
  *  the floor before the terminal trim) still narrows. */
 const REGULARIZE_WIDTH_LO = 0.78;
 const REGULARIZE_WIDTH_HI = 1.1;
+/** A straight bar MEASURED on the outline needs less slack: its width is known. */
+const MEASURED_BAR_WIDTH_LO = 0.9;
 /** A seed row spanning more than this × the stroke's own (lower-quartile)
  *  edge-to-edge width is a JUNCTION (the ray ran down a joining stroke) — see
  *  snapToMedial. Loose enough for a stroke's natural thick/thin modulation. */
@@ -688,6 +690,109 @@ function circlePath(cx: number, cy: number, r: number, stepMm = 0.8): Point[] {
 const CORNER_SPLIT_DEG = 60;
 const CORNER_WIN_MM = 1.5;
 
+/** Split a CLOSED centerline (first point repeated last) at its hard corners.
+ *  A skeleton loop starts at an arbitrary cell, usually mid-side, so its turns
+ *  are measured on the ring unrolled past its seam; it is then cut open at a
+ *  corner. A loop without one (a circle, an oval) stays whole. */
+function splitLoopAtCorners(loop: Point[]): { pieces: Point[][]; split: boolean } {
+  const ring = loop.slice(0, -1);
+  const n = ring.length;
+  if (n < 3) return { pieces: [loop], split: false };
+  const first = splitAtCorners([...ring, ...ring, ...ring]);
+  // The first cut that lies inside the middle lap is a true corner of the ring.
+  let at = 0;
+  for (const piece of first.slice(0, -1)) {
+    at += piece.length - 1;
+    if (at >= n) break;
+  }
+  if (first.length < 2 || at < n || at >= 2 * n) return { pieces: [loop], split: false };
+  const k = at % n;
+  return { pieces: splitAtCorners([...ring.slice(k), ...ring.slice(0, k), ring[k]]), split: true };
+}
+
+/** Spline a simplified centerline WITHOUT letting it leave the skeleton. The
+ *  simplified path keeps only the two ends of a 20mm side; where a curve follows,
+ *  the spline's tangent at the shared point swings the whole side outward (a mug's
+ *  wall bulged over a millimetre). The raw skeleton knows how far each stretch
+ *  really bows off its chord, so the spline's bow is scaled back to that: a
+ *  straight side stays straight, a gentle curve keeps its curve. */
+const SPLINE_BOW_MIN_MM = 0.1;
+function splineAlong(piece: Point[], raw: Point[]): Point[] {
+  const out = smoothPath(piece, { maxSegmentMm: 0.8 });
+  if (piece.length < 3) return out;
+  const same = (p: Point, q: Point) => Math.hypot(p.x - q.x, p.y - q.y) < 1e-6;
+  const meanBow = (pts: Point[], a: Point, b: Point): number => {
+    const len = Math.hypot(b.x - a.x, b.y - a.y);
+    if (!pts.length || len < 1e-9) return 0;
+    return pts.reduce((t, p) => t + ((b.x - a.x) * (p.y - a.y) - (b.y - a.y) * (p.x - a.x)) / len, 0) / pts.length;
+  };
+  const closed = same(raw[0], raw[raw.length - 1]);
+  const ring = closed ? raw.slice(0, -1) : raw;
+  let ri = ring.findIndex((p) => same(p, piece[0]));
+  let oi = 0;
+  for (let k = 1; k < piece.length && ri >= 0; k++) {
+    const a = piece[k - 1];
+    const b = piece[k];
+    const real: Point[] = [];
+    let walked = 0;
+    do {
+      ri = closed ? (ri + 1) % ring.length : ri + 1;
+      walked++;
+      if (ri < ring.length && !same(ring[ri], b)) real.push(ring[ri]);
+    } while (ri < ring.length && walked <= ring.length && !same(ring[ri], b));
+    let oj = oi + 1;
+    while (oj < out.length - 1 && !same(out[oj], b)) oj++;
+    const bow = meanBow(out.slice(oi + 1, oj), a, b);
+    if (Math.abs(bow) > SPLINE_BOW_MIN_MM) {
+      const scale = Math.max(0, Math.min(1, meanBow(real, a, b) / bow));
+      const l2 = (b.x - a.x) ** 2 + (b.y - a.y) ** 2;
+      for (let i = oi + 1; i < oj; i++) {
+        const t = ((out[i].x - a.x) * (b.x - a.x) + (out[i].y - a.y) * (b.y - a.y)) / l2;
+        const fx = a.x + (b.x - a.x) * t;
+        const fy = a.y + (b.y - a.y) * t;
+        out[i] = { x: fx + (out[i].x - fx) * scale, y: fy + (out[i].y - fy) * scale };
+      }
+    }
+    oi = oj;
+  }
+  return out;
+}
+
+/** Where a straight bar REALLY lies, read off the outline: the chord moved to the
+ *  middle of the ink, and the bar's half-width. A snapped chord runs through its
+ *  two END points, and those are the least reliable: a skeleton cuts its corners,
+ *  so a mug's 37mm rim ended on the line's inner edge, lay tilted across it and
+ *  sewed at half its width. Each end is centred on its own; medians ignore the
+ *  rows where other strokes join. */
+function measureBar(bar: Point[], oriented: Path[]): { ends: [Point, Point]; shift: number; half: number } | null {
+  const a = bar[0];
+  const b = bar[bar.length - 1];
+  const len = Math.hypot(b.x - a.x, b.y - a.y);
+  if (len < STRAIGHT_SNAP_MIN_MM) return null;
+  const n = { x: -(b.y - a.y) / len, y: (b.x - a.x) / len };
+  const rows: { off: number; half: number }[] = [];
+  const MAX_HALF = 6;
+  for (const p of resampleByDistance([a, b], 0.4)) {
+    if (!inside(p.x, p.y, oriented)) continue;
+    const up = rayHit(p, n, oriented, MAX_HALF);
+    const down = rayHit(p, { x: -n.x, y: -n.y }, oriented, MAX_HALF);
+    if (up < MAX_HALF && down < MAX_HALF) rows.push({ off: (up - down) / 2, half: (up + down) / 2 });
+  }
+  if (rows.length < 6) return null;
+  const mid = (v: number[]) => v.sort((x, y) => x - y)[v.length >> 1];
+  // Median offset of the first and last third, carried out to the two ends.
+  const third = Math.floor(rows.length / 3);
+  const o1 = mid(rows.slice(0, third).map((q) => q.off));
+  const o2 = mid(rows.slice(-third).map((q) => q.off));
+  const lean = (o2 - o1) / 4;
+  const at = (p: Point, o: number): Point => ({ x: p.x + n.x * o, y: p.y + n.y * o });
+  return {
+    ends: [at(a, o1 - lean), at(b, o2 + lean)],
+    shift: Math.max(Math.abs(o1 - lean), Math.abs(o2 + lean)),
+    half: mid(rows.map((q) => q.half)),
+  };
+}
+
 /** Split an open centerline at its hard corners (see CORNER_SPLIT_DEG). */
 function splitAtCorners(path: Point[]): Point[][] {
   if (path.length < 3) return [path];
@@ -831,7 +936,7 @@ export function medialColumns(rings: Path[], opts: MedialOptions): SatinColumn[]
   const prepped: { center: Path; loop: boolean; straight: boolean }[] = [];
   for (const branch of branches) {
     if (branch.length < 2) continue;
-    const loop = isLoop(branch);
+    let loop = isLoop(branch);
     // Raw centerline in mm from the skeleton cells.
     const raw: Point[] = branch.map(([gx, gy]) => ({
       x: grid.ox + gx * cellMm,
@@ -859,10 +964,21 @@ export function medialColumns(rings: Path[], opts: MedialOptions): SatinColumn[]
     // Only for REGULARIZED centerlines (line art, lettering): their stiff
     // low-pass is what cuts a corner; other skeletons (turned fills, plain
     // satin) keep their corners whole and their proven geometry.
-    const pieces = loop || !opts.regularize ? [simplified] : splitAtCorners(simplified);
+    // A closed outline (a box, a mug, a frame) has corners too: cut there, its
+    // sides are open strokes. Left whole, the smoothing bowed a mug's straight
+    // rim 3mm clear of the drawn line.
+    let pieces = [simplified];
+    if (opts.regularize && loop) {
+      const cut = splitLoopAtCorners(simplified);
+      pieces = cut.pieces;
+      if (cut.split) loop = false;
+    } else if (opts.regularize) {
+      pieces = splitAtCorners(simplified);
+    }
     for (const piece of pieces) {
       if (pieces.length > 1 && polylineLength(piece) < MIN_BRANCH_MM) continue;
-      let center = smoothPath(piece, { maxSegmentMm: 0.8 });
+      const cartoonScale = !!opts.regularize && polylineLength(piece) >= REGULARIZE_MIN_BRANCH_MM;
+      let center = cartoonScale ? splineAlong(piece, raw) : smoothPath(piece, { maxSegmentMm: 0.8 });
       if (center.length < 2) continue;
       if (opts.regularize && center.length > 2 && polylineLength(center) >= REGULARIZE_MIN_BRANCH_MM) {
         center = lowPassPath(center, REGULARIZE_SMOOTH_MM, loop);
@@ -875,6 +991,13 @@ export function medialColumns(rings: Path[], opts: MedialOptions): SatinColumn[]
       // tolerance) are untouched. Regularized line-art snaps more eagerly (the
       // allowance grows with the chord): a long wavy rail is a straight bar.
       if (!loop) center = maybeStraightSnap(center, !!opts.regularize);
+      // (Not on a letter's short strokes: there most rows lie in the junctions.)
+      if (cartoonScale && center.length === 2) {
+        const bar = measureBar(center, oriented);
+        // A row on the ink is at most a half-width off centre, and carrying the
+        // lean out to the end adds up to half again; more is not this bar.
+        if (bar && bar.shift <= 1.5 * bar.half) center = bar.ends;
+      }
       prepped.push({ center, loop, straight: center.length === 2 });
     }
   }
@@ -963,7 +1086,9 @@ export function medialColumns(rings: Path[], opts: MedialOptions): SatinColumn[]
         if (j !== hi && inside(probe.x, probe.y, [oriented[j]])) depth++;
       }
       if (depth % 2 === 0) continue;
-      const fit = fitCircle(ring);
+      // Judge the whole OUTLINE, not its vertices: a cleaned straight side is two
+      // vertices, so a D-shaped hole (a mug's handle) scored as a perfect circle.
+      const fit = fitCircle(resampleByDistance([...ring, ring[0]], 0.5));
       if (!fit) continue;
       if (fit.r < CIRCLE_SNAP_MIN_R_MM || fit.r > CIRCLE_SNAP_MAX_R_MM) continue;
       const tol = Math.min(CIRCLE_SNAP_DEV_MAX_MM, Math.max(CIRCLE_SNAP_DEV_MIN_MM, fit.r * CIRCLE_SNAP_DEV_FRAC));
@@ -1478,7 +1603,15 @@ function buildColumn(
   // a little past the typical width keeps the column the width of its own stroke;
   // the crossing column covers the junction blob. This is what kills the fan.
   const dtHalves = halves.map((h) => Math.max(0, h - OVERSHOOT_MM)).sort((a, b) => a - b);
-  const medHalfDt = dtHalves[dtHalves.length >> 1] ?? 0;
+  let medHalfDt = dtHalves[dtHalves.length >> 1] ?? 0;
+  let widthLo = REGULARIZE_WIDTH_LO;
+  if (straightBar && opts.regularize && polylineLength(center) >= REGULARIZE_MIN_BRANCH_MM) {
+    const bar = measureBar(center, oriented);
+    if (bar && Math.abs(bar.half - medHalfDt) <= 2 * cellMm) {
+      medHalfDt = bar.half;
+      widthLo = MEASURED_BAR_WIDTH_LO;
+    }
+  }
   // The width cap exists to stop rays bolting across JUNCTION balloons. A
   // SINGLE-branch region (an arch band, a lone stroke) has no junctions — but
   // it does have bends, where the smoothed centerline cuts the corner and the
@@ -1647,7 +1780,7 @@ function buildColumn(
     // rail into the constant-width band so the satin edge stays a clean pen line
     // (the miter below still pulls a rail back where columns meet).
     if (regularBand) {
-      const rLo = medHalfDt * REGULARIZE_WIDTH_LO + comp;
+      const rLo = medHalfDt * widthLo + comp;
       const rHi = medHalfDt * REGULARIZE_WIDTH_HI + OVERSHOOT_MM + comp;
       halfL = Math.min(rHi, Math.max(rLo, halfL));
       halfR = Math.min(rHi, Math.max(rLo, halfR));

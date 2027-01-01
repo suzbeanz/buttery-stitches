@@ -1,5 +1,6 @@
 import { describe, it, expect } from "vitest";
-import { recognizeShape } from "./recognize";
+import { recognizeShape, snapTolMm } from "./recognize";
+import { refineTracedRing } from "./simplify";
 import type { Path } from "../../types/project";
 
 /** A closed ring sampled from a parametric shape, with optional radial jitter. */
@@ -229,5 +230,38 @@ describe("stadium (rounded bar) vs ellipse", () => {
       y: 6 * Math.sin(t * 2 * Math.PI) + Math.cos(t * 34) * 0.1,
     }));
     expect(recognizeShape(ring, 0.8)?.kind).toBe("ellipse");
+  });
+});
+
+describe("long, low shapes keep their outline", () => {
+  // A saucer: 50mm long, 5mm tall, flat on top with swept-up ends.
+  const saucer: Path = [
+    { x: 0, y: 0 }, { x: 50, y: 0 }, { x: 48.8, y: 2.2 }, { x: 47, y: 4 }, { x: 44.5, y: 4.9 }, { x: 43, y: 5 },
+    { x: 7, y: 5 }, { x: 5.5, y: 4.9 }, { x: 3, y: 4 }, { x: 1.2, y: 2.2 },
+  ];
+
+  it("does not square a saucer off into a rectangle", () => {
+    expect(recognizeShape(saucer, snapTolMm(saucer))).toBeNull();
+  });
+
+  it("still snaps a slightly ragged long bar", () => {
+    const bar: Path = [];
+    for (let i = 0; i <= 50; i++) bar.push({ x: i, y: Math.sin(i * 2.1) * 0.12 });
+    for (let i = 50; i >= 0; i--) bar.push({ x: i, y: 4 + Math.cos(i * 1.7) * 0.12 });
+    expect(recognizeShape(bar, snapTolMm(bar))?.kind).toBe("rectangle");
+  });
+
+  it("smooths BOTH sides of a wavy stroke, whatever its end caps look like", () => {
+    // A steam line: 1.3mm wide, one square-cut end.
+    const side = (o: number): Path =>
+      Array.from({ length: 61 }, (_, i) => ({ x: 20 + 1.6 * Math.sin((i / 60) * 2 * Math.PI) + o, y: i * 0.25 }));
+    const ring = refineTracedRing([...side(-0.65), { x: 20, y: 15.5 }, ...side(0.65).reverse()], 0.4);
+    const longest = Math.max(
+      ...ring.map((p, i) => {
+        const q = ring[(i + 1) % ring.length];
+        return Math.hypot(q.x - p.x, q.y - p.y);
+      }),
+    );
+    expect(longest).toBeLessThan(1.5);
   });
 });

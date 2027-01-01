@@ -1,28 +1,28 @@
-stack-mill           std  colors  2 objects  3  stitches   4169 trims  30  text 3/3
-stack-mill-q45       std  colors  2 objects  3  stitches   4386 trims  30  text 3/3
+stack-mill           std  colors  2 objects  3  stitches   4167 trims  31  text 3/3
+stack-mill-q45       std  colors  2 objects  3  stitches   4383 trims  29  text 3/3
 stack-two-equal      std  colors  2 objects  2  stitches   3160 trims  12  text 0/2  missed: RIVER | STONE
-stack-three-equal    std  colors  2 objects  3  stitches   4577 trims  23  text 3/3
-stack-lower          std  colors  2 objects  3  stitches   3881 trims  20  text 2/2
-stack-serif          std  colors  2 objects  3  stitches   3183 trims  23  text 3/3
-stack-tight          std  colors  2 objects  3  stitches   3056 trims  19  text 3/3
-stack-left           std  colors  2 objects  3  stitches   3461 trims  41  text 3/3
-stack-angled         std  colors  2 objects  3  stitches   2448 trims  15  text 2/2
+stack-three-equal    std  colors  2 objects  3  stitches   4596 trims  22  text 3/3
+stack-lower          std  colors  2 objects  3  stitches   3844 trims  19  text 2/2
+stack-serif          std  colors  2 objects  3  stitches   3206 trims  21  text 3/3
+stack-tight          std  colors  2 objects  3  stitches   3061 trims  17  text 3/3
+stack-left           std  colors  2 objects  3  stitches   3439 trims  41  text 3/3
+stack-angled         std  colors  2 objects  3  stitches   2436 trims  15  text 2/2
 stack-columns        std  colors  2 objects  3  stitches   2113 trims  16  text 4/4
-stack-on-badge       std  colors  2 objects  4  stitches   7055 trims  10  text 2/2
+stack-on-badge       std  colors  2 objects  4  stitches   7058 trims  10  text 2/2
 stack-small-card     std  colors  3 objects  4  stitches   4154 trims  41  text 3/3  small 3.9
-big-and-small        std  colors  2 objects  2  stitches   3685 trims  26  text 1/2  small 4.2  missed: HARBOR
-two-colour           std  colors  4 objects  7  stitches   4607 trims  29  text 3/3
-one-line             std  colors  2 objects  3  stitches   2078 trims   8  text 1/1
-angled-line          std  colors  2 objects  3  stitches   1875 trims   9  text 1/1
-arc-badge            std  colors  2 objects  6  stitches   9382 trims  19  text 3/3
-arc-badge-q60        std  colors  2 objects  6  stitches   9207 trims  20  text 3/3
-shield               std  colors  2 objects  5  stitches   7520 trims   9  text 1/2  missed: HB
-shield-q60           std  colors  3 objects  6  stitches   7580 trims  11  text 1/2  missed: HB
-bar-gap              std  colors  3 objects  5  stitches   4757 trims  28  text 2/2
-script               std  colors  2 objects  3  stitches   2972 trims   6  text 0/1  missed: Willow
+big-and-small        std  colors  2 objects  2  stitches   3702 trims  26  text 1/2  small 4.2  missed: HARBOR
+two-colour           std  colors  4 objects  7  stitches   4642 trims  29  text 3/3
+one-line             std  colors  2 objects  3  stitches   2068 trims   8  text 1/1
+angled-line          std  colors  2 objects  3  stitches   1893 trims   9  text 1/1
+arc-badge            std  colors  2 objects  6  stitches   9378 trims  20  text 3/3
+arc-badge-q60        std  colors  2 objects  6  stitches   9192 trims  20  text 3/3
+shield               std  colors  2 objects  5  stitches   7563 trims  10  text 1/2  missed: HB
+shield-q60           std  colors  3 objects  6  stitches   7277 trims  10  text 1/2  missed: HB
+bar-gap              std  colors  3 objects  5  stitches   4804 trims  27  text 2/2
+script               std  colors  2 objects  3  stitches   3022 trims   6  text 0/1  missed: Willow
 owl                  std  colors  5 objects  6  stitches   6145 trims  13  text 0/0
 owl-q60              std  colors  5 objects  6  stitches   6128 trims  13  text 0/0
-cat-lines            std  colors  3 objects  4  stitches   5204 trims   6  text 0/0
+cat-lines            std  colors  3 objects  4  stitches   5283 trims   7  text 0/0
 bear                 std  colors  3 objects  4  stitches   5791 trims   6  text 0/0
 paws                 std  colors  1 objects  1  stitches   2121 trims   7  text 0/0
 fish-scales          std  colors  3 objects  4  stitches   4582 trims  21  text 0/0
