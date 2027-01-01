@@ -1,0 +1,5 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='1000' viewBox='0 0 1000 1000'><rect width='1000' height='1000' fill='#fff'/><circle cx='500' cy='500' r='470' fill='#17365c'/><circle cx='500' cy='500' r='436' fill='#f2c14e'/><circle cx='500' cy='500' r='418' fill='#17365c'/><circle cx='500' cy='500' r='250' fill='#f2c14e'/><circle cx='500' cy='500' r='234' fill='#f7f3e8'/>
+<path id='t' d='M 212,500 A 288,288 0 0 1 788,500' fill='none'/><path id='b' d='M 146,500 A 354,354 0 0 0 854,500' fill='none'/>
+<text font-family='DejaVu Sans, Arial, sans-serif' font-weight='700' font-size='92' letter-spacing='8' fill='#f7f3e8' text-anchor='middle'><textPath href='#t' startOffset='50%'>PINE HOLLOW</textPath></text>
+<text font-family='DejaVu Sans, Arial, sans-serif' font-weight='700' font-size='84' letter-spacing='8' fill='#f7f3e8' text-anchor='middle'><textPath href='#b' startOffset='50%'>BOATS</textPath></text>
+<path d='M500,310 L500,560 L370,560 Z' fill='#c8452f'/><path d='M520,350 L520,560 L620,560 Z' fill='#17365c'/><path d='M350,585 L650,585 L600,650 L400,650 Z' fill='#17365c'/></svg>

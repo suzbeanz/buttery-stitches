@@ -1,0 +1,5 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 1200 900" width="1200" height="900"><rect width="1200" height="900" fill="#fff"/>
+<path d="M430 330 L470 510 H730 L770 330Z" fill="#2f7f86"/><path d="M500 345 L520 495 M600 345 V495 M700 345 L680 495" stroke="#fff" stroke-width="12" stroke-linecap="round"/>
+<path d="M400 330 C370 250 440 210 480 220 C490 130 580 100 640 130 C720 110 770 190 750 225 C820 230 830 300 800 330Z" fill="#e8798f"/><circle cx="610" cy="100" r="38" fill="#c62f3b"/>
+<text x="600" y="680" font-family="Inter" font-weight="800" font-size="130" text-anchor="middle" fill="#2f7f86">Plum &amp; Whisk</text>
+<text x="600" y="770" font-family="Inter" font-weight="500" font-size="48" letter-spacing="5" text-anchor="middle" fill="#c62f3b">HOME BAKED TREATS</text></svg>

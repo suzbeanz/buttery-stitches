@@ -1,0 +1,5 @@
+<svg xmlns='http://www.w3.org/2000/svg' width='1000' height='900' viewBox='0 0 1000 900'><rect width='1000' height='900' fill='#fff'/><g fill='none' stroke='#1f3a4d' stroke-width='14' stroke-linecap='round' stroke-linejoin='round'>
+<path d='M250,380 H650 V600 Q650,720 530,720 H370 Q250,720 250,600Z'/><path d='M650,430 H710 Q780,430 780,510 Q780,590 710,590 H650'/>
+<path d='M180,770 H720 Q700,810 650,810 H250 Q200,810 180,770Z'/>
+<path d='M350,320 C310,270 390,240 350,180'/><path d='M450,320 C410,270 490,240 450,160'/><path d='M550,320 C510,270 590,240 550,180'/>
+<path d='M450,630 C360,570 350,480 410,480 Q440,480 450,515 Q460,480 490,480 C550,480 540,570 450,630Z'/></g></svg>
