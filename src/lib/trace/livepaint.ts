@@ -1,3 +1,5 @@
+import { recognizeShape, snapTolMm } from "./recognize";
+import { splitFlatPatches } from "./facePatches";
 import type { EmbObject, Path, Point, ThreadColor } from "../../types/project";
 import { newId } from "../id";
 import { makeObjectFromPaths } from "../objects";
@@ -50,12 +52,13 @@ const INK_MEAN_LUM_MAX = 90;
 const INK_MIN_FRACTION = 0.02;
 /** erosionSurvivor2 below this = the ink is thin linework only (no solid masses). */
 const THIN_ONLY_SURVIVOR = 0.1;
+/** This many enclosed faces are a line drawing's signature on their own. */
+const LINE_ART_SURE_FACES = 3;
 /** Palette entries closer than this (RGB dist²) merge — two whites are one thread. */
 const PALETTE_MERGE_DIST2 = 32 * 32;
-/** A pixel further than this (RGB dist²) from its face's mean color is an
- *  OUTLIER — a connected clump of them big enough to sew is a distinct region
- *  that leaked in through a line-work gap, and splits into its own face. */
-const FACE_PURE_DIST2 = 60 * 60;
+/** Half-width (mm) of the blurred rim between two colours; a patch must be wider
+ *  than two of them (about one thread) to be artwork. */
+const PATCH_RIM_MM = 0.2;
 /** Pixel cap after upscale; beyond it we work on a stride-2 downsample
  *  (mm-denominated thresholds make this scale-free). */
 const MAX_PIXELS = 4_000_000;
@@ -459,75 +462,56 @@ function detectLineArtOn(img: Raster, hairlineRetry = false): LineArtDetection {
     if (labels[j * W + W - 1] >= 0) touchesBorder[labels[j * W + W - 1]] = 1;
   }
   const minFacePx = Math.max(4, opaqueCount * 0.001);
-  // Per-face color stats for flatness + suggested palette.
-  const sums = counts.map(() => ({ n: 0, r: 0, g: 0, b: 0, lum: 0, lum2: 0 }));
-  for (let p = 0; p < W * H; p++) {
-    const id = labels[p];
-    if (id < 0 || !opaque[p]) continue;
-    const o = p * 4;
-    const s = sums[id];
-    s.n++;
-    s.r += data[o];
-    s.g += data[o + 1];
-    s.b += data[o + 2];
-    const lum = lumOf(data[o], data[o + 1], data[o + 2]);
-    s.lum += lum;
-    s.lum2 += lum * lum;
-  }
-  let enclosedFaces = 0;
-  let flatW = 0;
-  let flatSum = 0;
-  const faceColors: { rgb: [number, number, number]; w: number }[] = [];
-  counts.forEach((c, id) => {
-    if (touchesBorder[id] || c < minFacePx || sums[id].n === 0) return;
-    enclosedFaces++;
-    const s = sums[id];
-    const mean = s.lum / s.n;
-    const sd = Math.sqrt(Math.max(0, s.lum2 / s.n - mean * mean));
-    if (s.n >= opaqueCount * 0.005) {
-      flatW += s.n;
-      flatSum += sd * s.n;
+  const enclosed = counts
+    .map((_, id) => id)
+    .filter((id) => !touchesBorder[id] && counts[id] >= minFacePx);
+  const enclosedFaces = enclosed.length;
+  const measure = (ids: number[]) => {
+    const sums = counts.map(() => ({ n: 0, r: 0, g: 0, b: 0, lum: 0, lum2: 0 }));
+    for (let p = 0; p < W * H; p++) {
+      if (labels[p] < 0 || !opaque[p]) continue;
+      const o = p * 4;
+      const s = sums[labels[p]];
+      const lum = lumOf(data[o], data[o + 1], data[o + 2]);
+      s.n++;
+      s.r += data[o];
+      s.g += data[o + 1];
+      s.b += data[o + 2];
+      s.lum += lum;
+      s.lum2 += lum * lum;
     }
-    // Every enclosed face counts toward the palette suggestion — a cartoon's
-    // red mouth is a fraction of a percent of the pixels and is still a thread.
-    faceColors.push({ rgb: [s.r / s.n, s.g / s.n, s.b / s.n], w: s.n });
-  });
-  // Colour PATCHES inside a face — a kitten's darker forehead stripes, a
-  // blush — have no outline of their own, so the face's mean colour hides
-  // them and the suggestion came out short (3 for a 5-colour kitten: the
-  // stripes merged into the fur). Count connected clumps far from their
-  // face's mean that survive one erosion (the 1px anti-alias fringe along
-  // every ink line does not).
-  const faceMean = sums.map((s) => (s.n ? [s.r / s.n, s.g / s.n, s.b / s.n] : null));
-  const patchMask = new Uint8Array(W * H);
-  for (let p = 0; p < W * H; p++) {
-    const id = labels[p];
-    if (id < 0 || touchesBorder[id] || counts[id] < minFacePx || !opaque[p]) continue;
-    const m = faceMean[id];
-    if (!m) continue;
-    const o = p * 4;
-    if ((data[o] - m[0]) ** 2 + (data[o + 1] - m[1]) ** 2 + (data[o + 2] - m[2]) ** 2 > FACE_PURE_DIST2) patchMask[p] = 1;
-  }
-  const patchCore = eroded(patchMask, W, H, 1);
-  const { labels: pLabels, counts: pCounts } = labelComponents(patchCore, W, H, 1);
-  const pSums = pCounts.map(() => [0, 0, 0]);
-  for (let p = 0; p < W * H; p++) {
-    const k = pLabels[p];
-    if (k < 0) continue;
-    const o = p * 4;
-    pSums[k][0] += data[o];
-    pSums[k][1] += data[o + 1];
-    pSums[k][2] += data[o + 2];
-  }
-  pCounts.forEach((c, k) => {
-    if (c < Math.max(3, minFacePx / 4)) return;
-    faceColors.push({ rgb: [pSums[k][0] / c, pSums[k][1] / c, pSums[k][2] / c], w: c });
-  });
-  const faceFlatness = flatW ? flatSum / flatW : 255;
+    let flatW = 0;
+    let flatSum = 0;
+    const colors: { rgb: [number, number, number]; w: number }[] = [];
+    for (const id of ids) {
+      const s = sums[id];
+      if (!s.n) continue;
+      if (s.n >= opaqueCount * 0.005) {
+        const mean = s.lum / s.n;
+        flatW += s.n;
+        flatSum += Math.sqrt(Math.max(0, s.lum2 / s.n - mean * mean)) * s.n;
+      }
+      colors.push({ rgb: [s.r / s.n, s.g / s.n, s.b / s.n], w: s.n });
+    }
+    return { flatness: flatW ? flatSum / flatW : 255, colors };
+  };
+  const whole = measure(enclosed);
+  // Every enclosed face counts toward the palette suggestion — a cartoon's red
+  // mouth is a fraction of a percent of the pixels and is still a thread — and
+  // so does every colour patch INSIDE a face (a kitten's darker stripes).
+  const firstPatch = counts.length;
+  splitFlatPatches(img, labels, counts, enclosed, Math.max(3, minFacePx / 4), 1);
+  const perColor = measure([...enclosed, ...counts.map((_, id) => id).slice(firstPatch)]);
+  const faceColors = perColor.colors;
   // A drawing made of THIN lines only (two erosions leave almost nothing) is
   // line art even when it encloses just one or two faces — a leaf outline, a
   // two-colour stamp. Ink with solid masses still needs the 3-face evidence.
-  const minFaces = erosionSurvivor2 < THIN_ONLY_SURVIVOR ? 1 : 3;
+  const minFaces = erosionSurvivor2 < THIN_ONLY_SURVIVOR ? 1 : LINE_ART_SURE_FACES;
+  // A cartoon's faces are flat per COLOUR: a head that is orange above and cream
+  // below is two flat colours. With only one or two faces, their being PLAIN is
+  // the evidence — a JPEG badge's blurred rims pass for thin lines around two
+  // faces full of lettering — so there each face is judged whole.
+  const faceFlatness = enclosedFaces >= LINE_ART_SURE_FACES ? perColor.flatness : whole.flatness;
   if (enclosedFaces < minFaces || faceFlatness > 30)
     return fail({ largestInkShare, erosionSurvivor2, enclosedFaces, faceFlatness });
 
@@ -684,45 +668,21 @@ export function livePaintObjects(
 
   let faces = analyzeFaces();
 
-  // ── Outlier-clump split ──────────────────────────────────────────────────
-  // A small region that LEAKED into a big one through a line-work gap — an eye
-  // white joining the face blue — is invisible to any FRACTIONAL purity test:
-  // the clump is a rounding error of the big face's pixel count. Instead, find
-  // connected clumps of pixels far from their face's mean color; every clump
-  // big enough to sew becomes its own face. Runs to a fixpoint (bounded): a
-  // split changes the parent's mean, which can expose the next clump.
+  // ── Colour patches ───────────────────────────────────────────────────────
+  // A region with no outline of its own — a forehead stripe, a blush, an eye
+  // white that LEAKED into the face through a line-work gap — is invisible to
+  // the face's mean colour. Every flat colour big enough to sew becomes its own
+  // face (see facePatches).
   const minFacePx = Math.max(1, Math.round(minFaceMm2 / pxArea));
-  for (let round = 0; round < 3; round++) {
-    let changed = false;
-    for (const f of faces.filter((ff) => ff.keep)) {
-      const outlier = new Uint8Array(W * H);
-      let n = 0;
-      for (let p = 0; p < W * H; p++) {
-        if (labels[p] !== f.id || data[p * 4 + 3] < 128) continue;
-        const o = p * 4;
-        const d2 =
-          (data[o] - f.rgb[0]) ** 2 + (data[o + 1] - f.rgb[1]) ** 2 + (data[o + 2] - f.rgb[2]) ** 2;
-        if (d2 > FACE_PURE_DIST2) {
-          outlier[p] = 1;
-          n++;
-        }
-      }
-      if (n < minFacePx) continue;
-      const { labels: subLabels, counts: subCounts } = labelComponents(outlier, W, H, 1);
-      if (!subCounts.some((c) => c >= minFacePx)) continue;
-      const base = counts.length;
-      for (let si = 0; si < subCounts.length; si++) counts.push(0);
-      for (let p = 0; p < W * H; p++) {
-        const si = subLabels[p];
-        if (si >= 0 && subCounts[si] >= minFacePx) {
-          labels[p] = base + si;
-          changed = true;
-        }
-      }
-    }
-    if (!changed) break;
-    faces = analyzeFaces();
-  }
+  splitFlatPatches(
+    img,
+    labels,
+    counts,
+    faces.filter((f) => f.keep).map((f) => f.id),
+    minFacePx,
+    Math.max(1, Math.round(PATCH_RIM_MM / mmPerPx)),
+  );
+  faces = analyzeFaces();
 
   // Sub-visible enclosed specks dissolve into ink so they can't pinhole;
   // background faces must NOT (folding the outside in would wrap the whole
@@ -810,11 +770,22 @@ export function livePaintObjects(
     }));
   const toMmRing = (ring: Point[]): Path =>
     ring.map((p) => ({ x: p.x * mmPerPx + offsetX, y: p.y * mmPerPx + offsetY }));
-  // NO shape snapping on faces: recognizeShape's 1mm circle/ellipse tolerance
+  // NO shape snapping where a face meets the ink: recognizeShape's tolerance
   // visibly pushed knuckle-sized faces past their ink boundary (blue spilling
   // outside the lines). Faces hug the linework — fidelity beats idealization.
-  const cleanRing = (ringPx: Point[]): Path =>
-    clampToImage(refineTracedRing(toMmRing(ringPx), simplifyTolMm));
+  // A patch that floats free of every line (a blush, a spot) has no such
+  // boundary, and its small round ends read as corners: a cheek grew two points.
+  const touchesInk = (ringPx: Point[]): boolean =>
+    ringPx.some((p) => {
+      const i = Math.min(W - 1, Math.max(0, Math.round(p.x)));
+      const j = Math.min(H - 1, Math.max(0, Math.round(p.y)));
+      return barrier[j * W + i] === 1;
+    });
+  const cleanRing = (ringPx: Point[]): Path => {
+    const ring = toMmRing(ringPx);
+    const shape = touchesInk(ringPx) ? null : recognizeShape(ring, snapTolMm(ring));
+    return clampToImage(shape?.ring ?? refineTracedRing(ring, simplifyTolMm));
+  };
 
   const colors: ThreadColor[] = [];
   const objects: EmbObject[] = [];

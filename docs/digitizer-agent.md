@@ -64,17 +64,24 @@ npm run bench:art                     # text lines found must not drop, false mu
 
 ## Open, worst first
 
-1. **Cartoon line art loses parts.** `crafter-fox.jpg`: the forehead stripe's
-   colour is lost, the whiskers behind the tail tangle with it, the tail's tip
-   breaks up, the ear tips grow a stub. (confirmed; what is left of the old
-   item 1, the cup is done)
+1. **Threads show between pieces of a line drawing** (all confirmed). The shapes
+   are right; the hop from one piece to the next is not hidden well enough:
+   - a thread straight across a wavy line, end to end (middle steam line of
+     `pro-lineart.svg`, standard mode; looks like a hole);
+   - a hop buried under the outline runs just outside it, 1-2 threads of fill
+     colour (top of the head in `pro-animal.svg`, ears of `crafter-fox.svg`), or
+     leaves a tail where it comes up (the fox's cheeks);
+   - a stray thread inside the left body line of `pro-animal.svg`;
+   - the knot where the fox's whiskers cross its tail.
+   Look at `routeUnderCoverage` in `engine/index.ts` (1 mm cells: a cell of a thin
+   line can lie 0.7 mm off it) and `inkroute.ts`.
 2. **Blank page sewn in white.** Background closed in by lines is filled with
    white thread: behind the fox's tail, inside the cup and its handle. (confirmed)
 3. **Small details shrink or break.** Eye highlights in the fox are half covered,
-   the star and small dots in `pro-knock.svg` lose their shape, and cheek blush
-   grows a tail. (confirmed) Leaf tips break up in `pro-floral.svg`.
+   the star and small dots in `pro-knock.svg` lose their shape. (confirmed) Ear
+   tips grow a small stub. Leaf tips break up in `pro-floral.svg`.
    Also the heart in `pro-lineart.svg` (standard mode): one side is faceted.
-4. **Colours blend** into in-between shades in `pro-animal.svg`.
+4. (done, see below)
 5. **No size setting in the wizard**, and "Check" says ready although lettering
    is too small to read once sewn.
 6. **PES colours**: the default file shows other colours than the screen.
@@ -89,12 +96,7 @@ npm run bench:art                     # text lines found must not drop, false mu
 14. A 0.46 mm ring on a JPEG sews as dashes.
 15. Traced 6 mm capitals are sometimes solid blocks; small nicks in K.
 16. An avoidable black colour change in some designs.
-17. A thread cuts straight across a wavy line, from its top end to its bottom
-    (middle steam line of `pro-lineart.svg`, standard mode; looks like a hole).
-    (confirmed) Probably the same: a thin stray thread inside the left body line
-    of `pro-animal.svg`, new since 2027-01-01 (two others there went away).
-    The shape is right: it is the hop between the line's passes,
-    which should follow the line (`inkroute.ts` / the travel step in `engine/index.ts`).
+17. (now part of item 1)
 18. The white gaps inside joined script ("Willow") can be taken for a word of
     their own. `bench:art` shows 0 false today, but only just: small changes in
     their outline tip it. `letterCandidates` only knows gaps inside ONE letter.
@@ -111,6 +113,10 @@ Items without "(confirmed)" come from simulated users and were not checked yet.
 
 ## Done
 
+- 2027-01-01: cartoons keep every drawn colour: a patch without an outline of its
+  own (forehead stripe, blush, shaded side of a head) gets its own thread instead
+  of vanishing or blending into a muddy in-between shade; a blush is a clean oval.
+  `npm run draw` now picks the colour count the way the wizard does.
 - 2027-01-01: line drawings keep their shape: a mug's handle no longer becomes a
   circle, straight rims and boxes no longer bow or sew thin, long low shapes (a
   saucer) are not squared off, wavy lines are smooth on both sides.

@@ -49,8 +49,10 @@ for (const file of files) {
   const img = { width: px.w, height: px.h, data: new Uint8ClampedArray(Buffer.from(px.data, "base64")) } as unknown as ImageData;
   const mmPerPx = (HOOP / Math.max(px.w, px.h)) * 0.92;
   const opts = { mmPerPx, offsetX: (HOOP - px.w * mmPerPx) / 2, offsetY: (HOOP - px.h * mmPerPx) / 2, removeBackground: true, detail: "balanced" } as const;
-  const line = process.env.MODE ? process.env.MODE === "line" : trace.detectLineArt(img).isLineArt;
-  const n = trace.suggestColorCount(img, 2, 12);
+  const found = trace.detectLineArt(img);
+  const line = process.env.MODE ? process.env.MODE === "line" : found.isLineArt;
+  // (the wizard takes its colour count from the line-art detection when that fires)
+  const n = line && found.isLineArt ? found.suggestedColors : trace.suggestColorCount(img, 2, 12);
   const res: { colors: ThreadColor[]; objects: EmbObject[] } = line ? trace.livePaintObjects(img, n, opts) : trace.imageDataToObjects(img, n, opts);
   const raw = { ...createEmptyProject(), colors: res.colors, objects: res.objects.filter((o) => !o.suspectedBackground) };
   const cleaned = fixStitchesWithReport(raw);
