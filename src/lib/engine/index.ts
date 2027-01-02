@@ -727,6 +727,10 @@ function acceptableSatin(
   }
   const columns = medialColumns(region, { density, pullScale, cellMm, regularize });
   if (columns.length === 0) return [];
+  // A solid CONVEX patch (the pink of a cat's ear) has no strokes: its skeleton
+  // is a star of short arms, and columns down each of them cross in the middle
+  // and fray at the rim. Flat rows are right there.
+  if (!regularize && columns.length > 1 && region.length === 1 && convexShare(region[0]) > CONVEX_MIN_SHARE) return [];
 
   // Median stroke width across the glyph's strokes; bold/large faces fail this
   // and fall through to a solid fill.
@@ -736,6 +740,15 @@ function acceptableSatin(
 
   const coverage = satinCoverage(region, columns.map((c) => c.gateThrows));
   return coverage >= MIN_SATIN_COVERAGE ? columns : [];
+}
+
+/** A ring filling this much of its convex hull is a solid patch, not a stroke shape. */
+const CONVEX_MIN_SHARE = 0.9;
+
+/** Share of its convex hull that a ring fills (1 = convex). */
+function convexShare(ring: Path): number {
+  const area = Math.abs(polygonArea(convexHull(ring)));
+  return area > 0 ? Math.abs(polygonArea(ring)) / area : 0;
 }
 
 /** Largest residual patch (mm, longest side) still sewn as one satin block
@@ -2555,6 +2568,14 @@ export function generateDesign(
   // network at every joint; 0.7 rides the joints and still rejects any real
   // bare gap (a face, a kerning gap) by millimetres.
   const LINE_ART_COVER_SLACK2 = 0.7 * 0.7;
+  // …but only a travel of the strokes' OWN colour may use that slack, and only
+  // where no way lies within the strokes (`loose`): a chord across a bend fits
+  // inside 0.7mm too, and showed as a second line beside the outline. Hidden
+  // under ink of ANOTHER colour it has to lie within the sewn stroke: riding
+  // 0.7mm beside it, an orange hop showed as a line along a cat's head. Satin
+  // throws sit 0.4mm apart, so a point inside the stroke is within 0.2 of one.
+  const FOREIGN_STROKE_SLACK2 = 0.3 * 0.3;
+  const FOREIGN_EDGE_SLACK_MM = 0.15;
   const strokeIndex = new Map<string, Map<number, [Point, Point][]>>();
   for (const d of drawn) {
     if (!d.object.params.lineArt || d.object.type !== "fill" || d.underlay) continue;
@@ -2584,21 +2605,21 @@ export function generateDesign(
     for (const [a, b] of list) if (distSqToSeg(p, a, b) <= slack2) return true;
     return false;
   };
-  function polylineCovered(pts: Point[], colorId: string, afterOrder: number): boolean {
+  function polylineCovered(pts: Point[], colorId: string, afterOrder: number, loose = true): boolean {
     const cover = fills.filter(
       (o) => o.colorId === colorId || (drawOrder.get(o.id) ?? -1) > afterOrder,
     );
     if (cover.length === 0) return false;
-    const slack2 = COVER_EDGE_SLACK_MM * COVER_EDGE_SLACK_MM;
     const onInk = (p: Point): boolean => {
       for (const o of cover) {
         if (strokeIndex.has(o.id)) {
-          if (nearStroke(p, o.id, LINE_ART_COVER_SLACK2)) return true;
+          if (nearStroke(p, o.id, loose && o.colorId === colorId ? LINE_ART_COVER_SLACK2 : FOREIGN_STROKE_SLACK2)) return true;
         } else if (pointInRings(p, o.paths)) return true;
       }
       // Not inside — near enough to an ink edge that the thread still rides it?
       for (const o of cover) {
         if (strokeIndex.has(o.id)) continue; // judged by its stitches above
+        const slack2 = (o.colorId === colorId ? COVER_EDGE_SLACK_MM : FOREIGN_EDGE_SLACK_MM) ** 2;
         for (const ring of o.paths) {
           for (let i = 0, j = ring.length - 1; i < ring.length; j = i++) {
             if (distSqToSeg(p, ring[i], ring[j]) <= slack2) return true;
@@ -2620,8 +2641,8 @@ export function generateDesign(
   }
 
   /** True if a straight `colorId` travel from a→b stays hidden (see polylineCovered). */
-  function coveredBetween(a: Point, b: Point, colorId: string, afterOrder: number): boolean {
-    return polylineCovered([a, b], colorId, afterOrder);
+  function coveredBetween(a: Point, b: Point, colorId: string, afterOrder: number, loose = true): boolean {
+    return polylineCovered([a, b], colorId, afterOrder, loose);
   }
 
   // ── Travel-under-coverage router ──────────────────────────────────────────
@@ -2649,8 +2670,10 @@ export function generateDesign(
   // (the reference rat sews its body fills connected under the final linework).
   // `later` holds the max draw order covering each cell; ring EDGES rasterize
   // too, so a thin stroke marks a continuous chain instead of whichever cell
-  // centers happen to fall inside a 0.7mm band.
-  type Grid = { minX: number; minY: number; w: number; h: number; same: Uint8Array; later: Int32Array };
+  // centers happen to fall inside a 0.7mm band. Such a cell's centre can lie
+  // 0.7mm off the stroke, so it carries an ANCHOR on the stroke's midline for the
+  // route to pass through instead.
+  type Grid = { minX: number; minY: number; w: number; h: number; same: Uint8Array; later: Int32Array; anchors: Map<number, Point> };
   const covByColor = new Map<string, Grid | null>();
   function coverage(colorId: string): Grid | null {
     const cached = covByColor.get(colorId);
@@ -2689,13 +2712,20 @@ export function generateDesign(
     }
     const same = new Uint8Array(w * h);
     const later = new Int32Array(w * h).fill(-1);
+    const anchors = new Map<number, Point>();
+    const solid = new Uint8Array(w * h); // same-colour AREA: its centre will do
     for (const o of fills) {
       const isSame = o.colorId === colorId;
       const order = drawOrder.get(o.id) ?? -1;
       if (!isSame && order < 0) continue;
-      const mark = (idx: number) => {
+      const mark = (idx: number, anchor?: Point) => {
+        const wins = isSame ? !solid[idx] : order > later[idx] && !same[idx];
         if (isSame) same[idx] = 1;
         else if (order > later[idx]) later[idx] = order;
+        if (isSame && !anchor) solid[idx] = 1;
+        if (!wins) return;
+        if (anchor) anchors.set(idx, anchor);
+        else anchors.delete(idx);
       };
       // Line-art: its STITCHES are its coverage (see strokeIndex) — mark the
       // cells along each top stitch, never the multi-ring polygon interior.
@@ -2707,12 +2737,13 @@ export function generateDesign(
             if (seen.has(seg)) continue;
             seen.add(seg);
             const [sa, sb] = seg;
+            const mid = { x: (sa.x + sb.x) / 2, y: (sa.y + sb.y) / 2 };
             const n = Math.max(1, Math.ceil(distance(sa, sb) / (COVERAGE_CELL / 2)));
             for (let k = 0; k <= n; k++) {
               const t = k / n;
               const gx = Math.round((sa.x + (sb.x - sa.x) * t - minX) / COVERAGE_CELL);
               const gy = Math.round((sa.y + (sb.y - sa.y) * t - minY) / COVERAGE_CELL);
-              if (gx >= 0 && gy >= 0 && gx < w && gy < h) mark(gy * w + gx);
+              if (gx >= 0 && gy >= 0 && gx < w && gy < h) mark(gy * w + gx, mid);
             }
           }
         continue;
@@ -2739,7 +2770,7 @@ export function generateDesign(
       // thin stroke networks are routed by their own skeleton walk in
       // inkroute.ts, which is the reliable medium for them.
     }
-    const grid = { minX, minY, w, h, same, later };
+    const grid = { minX, minY, w, h, same, later, anchors };
     covByColor.set(colorId, grid);
     return grid;
   }
@@ -2812,7 +2843,7 @@ export function generateDesign(
    * if none is found within {@link ROUTE_CAP}. A* over covered cells, line-of-sight
    * simplified so the travel is a few long legs rather than a staircase.
    */
-  function routeUnderCoverage(a: Point, b: Point, colorId: string, afterOrder: number): Point[] | null {
+  function routeUnderCoverage(a: Point, b: Point, colorId: string, afterOrder: number, loose = true): Point[] | null {
     const c = coverage(colorId);
     if (!c) return null;
     const startCell = snapCell(c, a, afterOrder);
@@ -2821,7 +2852,7 @@ export function generateDesign(
     const { w, h } = c;
     const gxOf = (i: number) => i % w;
     const gyOf = (i: number) => Math.floor(i / w);
-    const ptOf = (i: number): Point => ({ x: c.minX + gxOf(i) * COVERAGE_CELL, y: c.minY + gyOf(i) * COVERAGE_CELL });
+    const ptOf = (i: number): Point => c.anchors.get(i) ?? ({ x: c.minX + gxOf(i) * COVERAGE_CELL, y: c.minY + gyOf(i) * COVERAGE_CELL });
     const goalP = ptOf(goalCell);
     const gScore = new Float32Array(w * h).fill(Infinity);
     const came = new Int32Array(w * h).fill(-1);
@@ -2909,7 +2940,7 @@ export function generateDesign(
     let anchor = a;
     let anchorIdx = 0;
     const legOk = (k: number) =>
-      coveredBetween(anchor, centers[k], colorId, afterOrder) &&
+      coveredBetween(anchor, centers[k], colorId, afterOrder, loose) &&
       sewnLength([anchor, centers[k]], colorId) <= sewnPrefix[k + 1] - sewnPrefix[anchorIdx] + COVERAGE_CELL;
     for (let k = 1; k < centers.length; k++) {
       if (!legOk(k)) {
@@ -2932,9 +2963,9 @@ export function generateDesign(
     // leg chording across a hole), the unsimplified cell chain still follows
     // the corridor — use that.
     let route = cleaned;
-    if (!polylineCovered(route, colorId, afterOrder)) {
+    if (!polylineCovered(route, colorId, afterOrder, loose)) {
       route = [a, ...centers, b];
-      if (!polylineCovered(route, colorId, afterOrder)) return null;
+      if (!polylineCovered(route, colorId, afterOrder, loose)) return null;
     }
     let len = 0;
     for (let k = 1; k < route.length; k++) len += distance(route[k - 1], route[k]);
@@ -3006,8 +3037,21 @@ export function generateDesign(
         letterWalk ?? (intraTravel || hiddenTravel || shortTravel ? [prevPoint, start] : null);
       // Otherwise, before trimming a same-color move, try to route it UNDER the
       // design's coverage and bury the travel (the pro move) instead of cutting.
-      if (!travelPath && !d.trimGaps && !colorChanged && gap > maxHop && gap <= ROUTE_CAP) {
-        travelPath = routeUnderCoverage(prevPoint, start, col, drawOrder.get(object.id) ?? di);
+      if (travelPath && !letterWalk && strokeIndex.has(object.id) && !d.trimGaps &&
+        !coveredBetween(prevPoint, start, col, drawOrder.get(object.id) ?? di, false)) {
+        // Between strokes of a drawing the straight way may run BESIDE a bent
+        // line: follow the strokes if they lead there.
+        const order = drawOrder.get(object.id) ?? di;
+        travelPath =
+          routeUnderCoverage(prevPoint, start, col, order, false) ??
+          (coveredBetween(prevPoint, start, col, order)
+            ? travelPath
+            : (routeUnderCoverage(prevPoint, start, col, order) ?? walkInk(prevPoint, start, object.paths) ?? travelPath));
+      } else if (!travelPath && !d.trimGaps && !colorChanged && gap > maxHop && gap <= ROUTE_CAP) {
+        const order = drawOrder.get(object.id) ?? di;
+        travelPath =
+          (strokeIndex.size ? routeUnderCoverage(prevPoint, start, col, order, false) : null) ??
+          routeUnderCoverage(prevPoint, start, col, order);
       } else if (travelPath && !letterWalk && hiddenTravel && !intraTravel && !shortTravel) {
         // A straight covered move can still lie ON TOP of rows already sewn.
         // When a detour through ground still to come buries most of it — and

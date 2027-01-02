@@ -1,33 +1,33 @@
-stack-mill           std  colors  2 objects  3  stitches   4167 trims  31  text 3/3
-stack-mill-q45       std  colors  2 objects  3  stitches   4383 trims  29  text 3/3
+stack-mill           std  colors  2 objects  3  stitches   4173 trims  30  text 3/3
+stack-mill-q45       std  colors  2 objects  3  stitches   4401 trims  31  text 3/3
 stack-two-equal      std  colors  2 objects  2  stitches   3160 trims  12  text 0/2  missed: RIVER | STONE
-stack-three-equal    std  colors  2 objects  3  stitches   4596 trims  22  text 3/3
+stack-three-equal    std  colors  2 objects  3  stitches   4581 trims  20  text 3/3
 stack-lower          std  colors  2 objects  3  stitches   3844 trims  19  text 2/2
-stack-serif          std  colors  2 objects  3  stitches   3206 trims  21  text 3/3
-stack-tight          std  colors  2 objects  3  stitches   3061 trims  17  text 3/3
-stack-left           std  colors  2 objects  3  stitches   3439 trims  41  text 3/3
-stack-angled         std  colors  2 objects  3  stitches   2436 trims  15  text 2/2
-stack-columns        std  colors  2 objects  3  stitches   2113 trims  16  text 4/4
-stack-on-badge       std  colors  2 objects  4  stitches   7058 trims  10  text 2/2
-stack-small-card     std  colors  3 objects  4  stitches   4154 trims  41  text 3/3  small 3.9
+stack-serif          std  colors  2 objects  3  stitches   3211 trims  18  text 3/3
+stack-tight          std  colors  2 objects  3  stitches   3065 trims  16  text 3/3
+stack-left           std  colors  2 objects  3  stitches   3434 trims  40  text 3/3
+stack-angled         std  colors  2 objects  3  stitches   2430 trims  14  text 2/2
+stack-columns        std  colors  2 objects  3  stitches   2114 trims  15  text 4/4
+stack-on-badge       std  colors  2 objects  4  stitches   6926 trims  10  text 2/2
+stack-small-card     std  colors  3 objects  4  stitches   4155 trims  41  text 3/3  small 3.9
 big-and-small        std  colors  2 objects  2  stitches   3702 trims  26  text 1/2  small 4.2  missed: HARBOR
-two-colour           std  colors  4 objects  7  stitches   4642 trims  29  text 3/3
-one-line             std  colors  2 objects  3  stitches   2068 trims   8  text 1/1
-angled-line          std  colors  2 objects  3  stitches   1893 trims   9  text 1/1
-arc-badge            std  colors  2 objects  6  stitches   9378 trims  20  text 3/3
-arc-badge-q60        std  colors  2 objects  6  stitches   9192 trims  20  text 3/3
+two-colour           std  colors  4 objects  7  stitches   4652 trims  29  text 3/3
+one-line             std  colors  2 objects  3  stitches   2074 trims   8  text 1/1
+angled-line          std  colors  2 objects  3  stitches   1892 trims   6  text 1/1
+arc-badge            std  colors  2 objects  6  stitches   9238 trims  20  text 3/3
+arc-badge-q60        std  colors  2 objects  6  stitches   9083 trims  19  text 3/3
 shield               std  colors  2 objects  5  stitches   7563 trims  10  text 1/2  missed: HB
 shield-q60           std  colors  3 objects  6  stitches   7277 trims  10  text 1/2  missed: HB
-bar-gap              std  colors  3 objects  5  stitches   4804 trims  27  text 2/2
+bar-gap              std  colors  3 objects  5  stitches   4806 trims  26  text 2/2
 script               std  colors  2 objects  3  stitches   3022 trims   6  text 0/1  missed: Willow
 owl                  std  colors  5 objects  6  stitches   6145 trims  13  text 0/0
 owl-q60              std  colors  5 objects  6  stitches   6128 trims  13  text 0/0
-cat-lines            std  colors  3 objects  4  stitches   5283 trims   7  text 0/0
-bear                 std  colors  3 objects  4  stitches   5791 trims   6  text 0/0
+cat-lines            std  colors  3 objects  4  stitches   5283 trims   6  text 0/0
+bear                 std  colors  3 objects  4  stitches   5792 trims   6  text 0/0
 paws                 std  colors  1 objects  1  stitches   2121 trims   7  text 0/0
 fish-scales          std  colors  3 objects  4  stitches   4582 trims  21  text 0/0
 bricks               std  colors  1 objects  1  stitches   6117 trims  35  text 0/0
 confetti             std  colors  1 objects  1  stitches   3100 trims  41  text 0/0
-leaves               std  colors  1 objects  2  stitches   2529 trims  16  text 0/0
+leaves               std  colors  1 objects  2  stitches   2531 trims  16  text 0/0
 bead-ring            std  colors  2 objects  2  stitches   4763 trims  26  text 0/0
 TOTAL  text lines found 47/53, false 0

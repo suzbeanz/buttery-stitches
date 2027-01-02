@@ -319,7 +319,9 @@ export function routeInkPieces(
   extraTracks: Path[] = [],
   serialSalt = 0,
 ): Path[] {
-  if (pieces.length <= 1) return pieces.map((p) => p.top);
+  // (A LONE piece is routed too: a wavy line is one stroke and one end mend, and
+  // returned as-is the needle cut straight across the wave from end to end.)
+  if (pieces.length === 0) return [];
 
   // ── Build the navigation graph ────────────────────────────────────────────
   const nodes: NavNode[] = [];

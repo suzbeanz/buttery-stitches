@@ -64,17 +64,7 @@ npm run bench:art                     # text lines found must not drop, false mu
 
 ## Open, worst first
 
-1. **Threads show between pieces of a line drawing** (all confirmed). The shapes
-   are right; the hop from one piece to the next is not hidden well enough:
-   - a thread straight across a wavy line, end to end (middle steam line of
-     `pro-lineart.svg`, standard mode; looks like a hole);
-   - a hop buried under the outline runs just outside it, 1-2 threads of fill
-     colour (top of the head in `pro-animal.svg`, ears of `crafter-fox.svg`), or
-     leaves a tail where it comes up (the fox's cheeks);
-   - a stray thread inside the left body line of `pro-animal.svg`;
-   - the knot where the fox's whiskers cross its tail.
-   Look at `routeUnderCoverage` in `engine/index.ts` (1 mm cells: a cell of a thin
-   line can lie 0.7 mm off it) and `inkroute.ts`.
+1. (done, see below)
 2. **Blank page sewn in white.** Background closed in by lines is filled with
    white thread: behind the fox's tail, inside the cup and its handle. (confirmed)
 3. **Small details shrink or break.** Eye highlights in the fox are half covered,
@@ -102,6 +92,12 @@ npm run bench:art                     # text lines found must not drop, false mu
     their outline tip it. `letterCandidates` only knows gaps inside ONE letter.
 19. Clean up spoils the boat's hull in `pro-badge.svg`: both ends become empty
     outlined corners (before Clean up the hull is right). (confirmed)
+20. Where the fox's whiskers cross its tail, four lines meet within a few mm and
+    sew as a dark knot; its thin whiskers there wobble. (confirmed)
+21. Large areas still reach over sewn ground for a later neighbour up to 1.8 mm
+    away: orange stubs under the eyes in `phone-toon.svg`. (confirmed) Stopping it
+    in `trace/underlap.ts` is easy, but then the orange base picks a curved fill
+    with gaps at its sides: fix that fill first (`sparse.ts` does not catch it).
 
 Items without "(confirmed)" come from simulated users and were not checked yet.
 
@@ -113,6 +109,11 @@ Items without "(confirmed)" come from simulated users and were not checked yet.
 
 ## Done
 
+- 2027-01-02: threads between the pieces of a drawing stay hidden: a hop follows
+  the line it hides in (also round a bend) instead of cutting straight across or
+  running beside it. Visible hop thread over all test pictures: 442 to 174 mm,
+  cuts 1656 to 1588. A blush or a letter no longer grows towards a line nearby, and
+  a small solid patch (an ear) sews in flat rows.
 - 2027-01-01: cartoons keep every drawn colour: a patch without an outline of its
   own (forehead stripe, blush, shaded side of a head) gets its own thread instead
   of vanishing or blending into a muddy in-between shade; a blush is a clean oval.

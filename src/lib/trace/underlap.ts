@@ -130,9 +130,16 @@ export function underlapObjects(objects: EmbObject[], amountMm = UNDERLAP_MM): E
     const coveredByLater = (p: Point) => later.some((j) => pointInRings(p, j.paths));
     const coveredByLaterBig = (p: Point) => laterBig.some((j) => pointInRings(p, j.paths));
 
+    // A small PIECE (one cheek of a blush, one letter of a word: the object as a
+    // whole is big) bridges only BARE ground. A cheek lies on cream that is sewn
+    // already: reaching across it for the outline 1.5mm away drew a pink tail.
+    const earlier = objects.slice(0, i).filter((j) => j.type === "fill" && !isStroke(j));
+    const onSewnGround = (p: Point) => earlier.some((j) => pointInRings(p, j.paths));
+
     const originalPaths = obj.paths;
     obj.paths = obj.paths.map((ring) => {
       const dense = resampleRing(ring, RESAMPLE_MM);
+      const small = maxDimMm({ ...obj, paths: [ring] }) < FEATURE_MAX_MM;
       // Per-vertex push distance. A neighbour found right at the edge gets the
       // plain underlap; a traced/hand-drawn file whose regions DON'T quite meet
       // (real drawn gaps up to ~1mm are common) needs the push to first CROSS
@@ -145,7 +152,9 @@ export function underlapObjects(objects: EmbObject[], amountMm = UNDERLAP_MM): E
         for (const d of [amountMm + 0.1, 0.7, 1.0, 1.4, 1.8]) {
           const probe = { x: p.x + n.x * d, y: p.y + n.y * d };
           const covered = d <= amountMm + 0.1 ? coveredByLater(probe) : coveredByLaterBig(probe);
-          if (covered) return d - 0.1 + amountMm;
+          if (!covered) continue;
+          if (small && d > amountMm + 0.1 && onSewnGround({ x: p.x + (n.x * d) / 2, y: p.y + (n.y * d) / 2 })) return 0;
+          return d - 0.1 + amountMm;
         }
         return 0;
       });
